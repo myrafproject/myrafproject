@@ -3941,15 +3941,16 @@ class HCalcForm(QWidget, Ui_FormHeaderCalculator):
                     location = ObservatoriesForm.get(observatory)
 
                     ltt_heli = current_time.light_travel_time(sky_object, location=location, kind="heliocentric")
-                    hjd = current_time + ltt_heli
+                    hjd = (current_time + ltt_heli).utc
                     ltt_bary = current_time.light_travel_time(sky_object, location=location, kind="barycentric")
-                    bjd = current_time + ltt_bary
+                    bjd = current_time.tdb + ltt_bary
 
                     altaz_frame = AltAz(obstime=current_time, location=location)
                     altaz = sky_object.transform_to(altaz_frame)
                     airmass = altaz.secz
-                    fits.hedit(["my_bjd", "my_hjd", "my_armss"], [hjd.jd, bjd.jd, airmass.value],
-                               comments=["Calculated By MYRaf", "Calculated By MYRaf", "Calculated By MYRaf"])
+                    fits.hedit(["my_hjd", "my_bjd", "my_armss"], [hjd.jd, bjd.jd, airmass.value],
+                               comments=["Heliocentric JD in UTC, by MYRaf", "Barycentric JD in TDB, by MYRaf",
+                                         "Airmass, by MYRaf"])
             except Exception as e:
                 warn += 1
                 self.parent.logger.warning(e)
@@ -3994,7 +3995,7 @@ class ObservatoriesForm(QWidget, Ui_FormObservatory):
     @staticmethod
     def get(name):
 
-        observatory_file = database_dir() / "settings.json"
+        observatory_file = ObservatoriesForm.observatory_file()
         if observatory_file.exists():
             with open(observatory_file, "r") as f:
                 local_observatories = json.load(f)
