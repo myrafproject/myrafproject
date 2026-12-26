@@ -107,3 +107,13 @@ def test_pixels_without_a_value_are_left_out(make):
 def test_minmax_needs_three_images(struck):
     with pytest.raises(ValueError, match="at least 3"):
         struck[:2].combine(clipping="minmax")
+
+
+@pytest.mark.parametrize("name", ["combine", "dark_combine", "flat_combine"])
+def test_the_median_says_that_it_does_not_use_weights(struck, caplog, name):
+    combine = getattr(struck, name)
+    combine(method="median", weights=[1, 1, 1, 1, 1])
+    combine(method="average", weights=[1, 2, 3, 4, 5])
+    assert "weights" not in caplog.text
+    combine(method="median", weights=[1, 2, 3, 4, 5])
+    assert "does not use weights" in caplog.text

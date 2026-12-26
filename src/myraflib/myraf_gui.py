@@ -3188,6 +3188,9 @@ class CombineForm(QWidget, Ui_FormCombine):
             [combined.file.absolute().__str__()], self.parent.treeWidget, grp=group
         )
 
+        if method == "Median" and len(set(weights)) > 1:
+            self.parent.gui_functions.toast("The median does not use weights.\nUse Average or Sum for them.")
+
 
 # noinspection PyUnresolvedReferences
 class DisplayForm(QWidget, Ui_FormDisplay):

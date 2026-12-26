@@ -20,7 +20,7 @@ Performs addition on the ``FitsArray`` object.
             Clipping method (same as rejection in IRAF). Either "sigma" or "minmax". ``minmax`` leaves out the lowest and the highest value of each pixel, and needs at least 3 images.
 
         ``weights`` : ``Union[List[Union[float, int]]]``, optional
-            Weights to be applied before combining. If None, [1, ...] will be used.
+            Weights to be applied before combining. If None, [1, ...] will be used. The median does not use them, which gives a warning.
 
         ``output`` : ``str``, optional
             New path to save the files.
