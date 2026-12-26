@@ -278,6 +278,19 @@ class Fixer:
 
 class Check:
     @staticmethod
+    def on_error(on_error: str) -> None:
+        """
+        Checks if on_error is one of `["raise", "skip"]`
+
+        Raises
+        ------
+        ValueError
+            when it is not
+        """
+        if on_error not in ("raise", "skip"):
+            raise ValueError('on_error can only be "raise" or "skip"')
+
+    @staticmethod
     def operand(operand: str) -> None:
         """
         Checks if the operand is both string and one of `["+", "-", "*", "/", "**", "^"]`
