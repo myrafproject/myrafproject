@@ -61,3 +61,11 @@ def test_a_file_that_is_no_image(tmp_path):
         (tmp_path / name).write_bytes(content)
         with pytest.raises(ValueError, match=name):
             Fits.from_image(str(tmp_path / name))
+
+
+def test_save_as_onto_itself_keeps_the_image(make):
+    image = make(np.arange(12.0).reshape(3, 4))
+    before = image.file.read_bytes()
+    assert image.save_as(str(image.file), override=True).file.read_bytes() == before
+    with pytest.raises(FileExistsError):
+        image.save_as(str(image.file))
