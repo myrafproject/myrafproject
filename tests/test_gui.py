@@ -150,7 +150,7 @@ def test_cancel_keeps_what_was_imported(window: MainWindow, qtbot: Any, frames: 
     monkeypatch.setattr(importing.Fits, "from_path", staticmethod(slow))
     dialog = window.import_files(frames)
     assert dialog is not None
-    qtbot.waitUntil(lambda: dialog.value() == 1, timeout=10000)
+    qtbot.waitUntil(lambda: dialog.value() == 1 and len(calls) == 2, timeout=10000)
     dialog.findChild(QtWidgets.QPushButton).click()  # Cancel
     assert dialog.labelText() == "Cancelling…" and dialog.isVisible()
     gate.set()

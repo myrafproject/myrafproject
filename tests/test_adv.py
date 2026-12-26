@@ -291,7 +291,7 @@ def test_refused_files(tmp_path: Path) -> None:
         FitsArray.from_adv(tmp_path / "e.adv")
     with pytest.raises(FileNotFoundError):
         FitsArray.from_adv(tmp_path / "none.adv")
-    with pytest.raises(FileFormatError, match="use from_adv"):
+    with pytest.raises(FileFormatError, match="read it with FitsArray.from_adv"):
         FitsArray.from_video(_write(tmp_path / "f.adv", RAW, [_raw()]))
 
 

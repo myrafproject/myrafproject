@@ -15,7 +15,7 @@ from astropy.table import QTable
 
 import myrafcli
 from myraflib import _calibration, _convert, _detection, _geometry, _photometry, _timing, protocol, utils
-from myraflib.errors import DisplayError
+from myraflib.errors import Advice, DisplayError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
 from myrafcli import _common, _complete
@@ -748,11 +748,11 @@ def test_show_to_files(capsys: pytest.CaptureFixture[str], two_files: list[Path]
 def test_show_without_a_display(capsys: pytest.CaptureFixture[str], star_file: Path,
                                 monkeypatch: pytest.MonkeyPatch) -> None:
     def no_window(notebook: bool = False) -> None:
-        raise DisplayError("no window can be opened here: save to a file instead (--output in the CLI)")
+        raise DisplayError("no window can be opened here", advice=Advice("save to a file instead ({})", "output", ...))
 
     monkeypatch.setattr(utils.Checker, "display", staticmethod(no_window))
     code, out, err = run(capsys, "show", str(star_file))
-    assert code == 1 and out == "" and "--output" in err and len(err.strip().splitlines()) == 1
+    assert code == 1 and out == "" and "save to a file instead (--output)" in err and len(err.strip().splitlines()) == 1
 
 
 # ----- converting ---------------------------------------------------------------------

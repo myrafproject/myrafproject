@@ -10,13 +10,15 @@ The parser is built without importing heavy libraries (astropy, numpy, ...)
 so that tab completion stays fast; commands import ``myraflib`` when they run.
 """
 
+from __future__ import annotations
+
 import argparse
 import logging
 import os
-import re
 import sys
 import traceback
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from myraflib import version_string
 from myrafcli import (
@@ -25,10 +27,18 @@ from myrafcli import (
 )
 from myrafcli._complete import LOG_LEVELS
 
+if TYPE_CHECKING:
+    from myraflib.errors import Advice
+
 __all__ = ["build_parser", "main"]
 
 MODULES = (header, arith, view, geometry, calibration, detection, photometry, astrometry, convert, config, analyze,
            completion, gui)
+WORDS = {  # for the advice of an error; the other arguments and methods have the name of their option or command
+    "save_to": "--output-dir",
+    "xs": "--xy",
+    "config.add_observatory": "myraf observatory add",
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -90,13 +100,22 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _message(exc: Exception) -> str:
-    """Return the one-line message for an error, worded for the command line.
-
-    A Python argument the library names becomes the option: "pass overwrite=True"
-    reads "use --overwrite", and "write a copy (save_to=...)" "write a copy (--output-dir)".
-    """
+    """Return the one-line message for an error; its advice names the options and commands of the command line."""
     from myraflib.utils import Fixer
 
-    text = re.sub(r"\bsave_to(=\.\.\.)?", "--output-dir", Fixer.error_text(exc))
-    return re.sub(r"(pass )?\b(\w+)=True",
-                  lambda match: f"{'use ' if match[1] else ''}--{match[2].replace('_', '-')}", text)
+    return Fixer.error_text(exc, _advice)
+
+
+def _advice(advice: Advice) -> str:
+    """Return the advice of an error for the command line: ``use overwrite=True`` reads ``use --overwrite``."""
+    name = advice.method or advice.option
+    if name in WORDS:
+        words = WORDS[name]
+    elif advice.method:
+        method = name.rpartition(".")[2]
+        words = "myraf " + next((command for command, covers in _common.COMMANDS.items() if method in covers), method)
+    else:
+        words = "--" + name.replace("_", "-")
+    if advice.value not in (True, ...):
+        words += f" {advice.value}"
+    return advice.text.format(words)

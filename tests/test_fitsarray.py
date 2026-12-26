@@ -480,7 +480,7 @@ def test_files_that_exist_are_seen_before_any_is_written(files: list[Path], tmp_
     out.mkdir()
     (out / files[2].name).write_bytes(b"mine")
     for workers in (1, 2):
-        with pytest.raises(OverwriteError, match=f"{files[2].name} exists; pass overwrite=True to replace it"):
+        with pytest.raises(OverwriteError, match=f"{files[2].name} exists; use overwrite=True to replace it"):
             write(FitsArray.from_paths(files, workers=workers), out)
     assert [(path.name, path.read_bytes()) for path in out.iterdir()] == [(files[2].name, b"mine")]
     with pytest.raises(ValueError, match=f"output file names repeat: {files[0].name}"):
@@ -607,7 +607,7 @@ def test_hedit_refusals(small: Fits) -> None:
         small.hedit("NAXIS1", 4)
     with pytest.raises(ValueError, match="cannot be empty"):
         small.hedit(" ", 4)
-    with pytest.raises(ValueError, match="give values"):
+    with pytest.raises(ValueError, match="no values to write; give them, or use delete=True"):
         small.hedit("A")
     with pytest.raises(ValueError, match="values has 3 items, expected 2"):
         small.hedit(["A", "B"], [1, 2, 3])

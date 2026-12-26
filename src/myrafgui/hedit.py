@@ -38,7 +38,6 @@ from myrafgui import style
 from myrafgui.cards import CurrentHeader, show_value
 from myrafgui.forms.base import ToolWindow
 from myrafgui.jobs import Reporter, for_each
-from myrafgui.messages import error_text
 from myrafgui.ui.ui_hedit import Ui_Hedit
 from myrafgui.widgets import JobDialog
 from myraflib._storage import STORAGE_KEYWORDS
@@ -82,7 +81,7 @@ def edit_files(paths: Sequence[Path], keys: Sequence[str], value: Any, comment: 
                 image.hedit(list(keys), value, comment, value_is_key=copy)
         except Exception as exc:
             logger.warning("hedit %s on %s failed: %s", ", ".join(keys), path, exc)
-            result.failed.append((path, error_text(exc)))
+            result.failed.append((path, Fixer.error_text(exc, lambda advice: "")))  # none is for this window
 
     result.cancelled = for_each("Editing headers", paths, edit, progress, cancel)
     return result

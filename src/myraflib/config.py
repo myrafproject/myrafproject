@@ -35,7 +35,7 @@ from astropy import units as u
 from astropy.coordinates import EarthLocation
 
 from myraflib import _writing
-from myraflib.errors import ConfigError
+from myraflib.errors import Advice, ConfigError
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
@@ -370,7 +370,8 @@ class Config:
         try:
             return EarthLocation.of_site(name)
         except Exception as exc:  # UnknownSiteException, or no network for the site list
-            raise ConfigError(f"unknown observatory {name!r}; add it with config.add_observatory") from exc
+            raise ConfigError(f"unknown observatory {name!r}",
+                              advice=Advice("add it with {}", method="config.add_observatory")) from exc
 
     def add_observatory(self, name: str, lat: float, lon: float, height: float = 0.0) -> None:
         """Store an observatory of your own, or change one: ``lat`` and ``lon`` in degrees, ``height`` in metres.

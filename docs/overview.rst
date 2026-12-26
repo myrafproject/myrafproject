@@ -350,7 +350,16 @@ An error that MYRaf raises says what is wrong and, where it can, what to do. All
 ...     part.save("part.fits")
 ... except MYRafError as message:
 ...     print(message)
-part.fits exists; pass overwrite=True to replace it
+part.fits exists; use overwrite=True to replace it
+
+A program that shows errors in its own words need not read the text. ``args[0]`` is what is wrong, and ``advice`` names the
+argument or the method that helps (:class:`~myraflib.errors.Advice`), or is ``None``:
+
+>>> try:
+...     part.save("part.fits")
+... except MYRafError as message:
+...     print(message.advice.option, message.advice.value)
+overwrite True
 
 Things worth knowing that are not errors go to Python's :mod:`logging`, under the name ``myraflib``. A script shows them with
 ``logging.basicConfig(level="INFO")``, the command line with ``myraf --log-level INFO``, and the window in

@@ -463,7 +463,9 @@ class Fits:
         try:
             yield
         except kinds as exc:  # its text is args[0]: str() puts that of a KeyError in quotes
-            raise type(exc)(f"{self._label}: {exc.args[0]}") from exc.__cause__
+            text = f"{self._label}: {exc.args[0]}"
+            raise (type(exc)(text, advice=exc.advice) if isinstance(exc, MYRafError) else type(exc)(text)) from (
+                exc.__cause__)
 
     def _settle(self, result: Fits, save_to: str | Path | None) -> Fits:
         """Finish an operation whose new image is ``result``: in place without ``save_to``, else a copy.

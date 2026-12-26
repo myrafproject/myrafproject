@@ -329,6 +329,10 @@ def test_helpers(frames: list[Path]) -> None:
     result = hedit.edit_files([frames[0], frames[0].with_name("gone.fits")], ["GAIN"], 1, None, False,
                               _Progress(), threading.Event())
     assert len(result.failed) == 1 and cards.read_cards(frames[0])["GAIN"] == (1, "") and not result.cancelled
+    frames[1].chmod(0o444)
+    result = hedit.edit_files([frames[1]], ["GAIN"], 1, None, False, _Progress(), threading.Event())
+    frames[1].chmod(0o644)
+    assert result.failed == [(frames[1], f"{frames[1]}: the file is write-protected")]  # Hedit writes no copies
     stop = threading.Event()
     stop.set()
     result = hedit.edit_files(frames, ["GAIN"], 2, None, False, _Progress(), stop)

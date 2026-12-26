@@ -46,7 +46,7 @@ from astropy.nddata import (
 from astropy.wcs import WCS, FITSFixedWarning
 
 from myraflib import _header, _writing
-from myraflib.errors import FileFormatError, MYRafError
+from myraflib.errors import Advice, CubeError, FileFormatError, MYRafError
 from myraflib.utils import Checker
 
 logger = logging.getLogger(__name__)
@@ -198,9 +198,11 @@ def _image_hdu(hdul: fits.HDUList, hdu: int | str | None) -> Any:
     item = hdul[image_hdu_index(hdul, hdu)]
     if not is_image(item):  # only one that was asked for
         raise FileFormatError(f"{hdul.filename()}: HDU {hdu!r} has no image data")
-    if (naxis := item.header["NAXIS"]) != 2:
-        hint = "; read a cube with FitsArray.from_cube" if naxis == 3 else ""
-        raise FileFormatError(f"{hdul.filename()}: an image needs 2-D data, got {naxis}-D{hint}")
+    if (naxis := item.header["NAXIS"]) == 3:
+        raise CubeError(f"{hdul.filename()}: a cube, not an image",
+                        advice=Advice("read it with {}", method="FitsArray.from_cube"))
+    if naxis != 2:
+        raise FileFormatError(f"{hdul.filename()}: an image needs 2-D data, got {naxis}-D")
     return item
 
 
@@ -286,7 +288,8 @@ def update_header(path: Path, hdu: int | str | None, change: Callable[[fits.Head
     HDUs stay as they are, byte by byte: astropy would give each of them a new checksum.
     """
     if path.suffix.lower() == ".bz2":
-        raise FileFormatError(f"{path.name}: a bzip2 file cannot be edited in place; write a copy (save_to=...)")
+        raise FileFormatError(f"{path.name}: a bzip2 file cannot be edited in place",
+                              advice=Advice("write a copy ({})", "save_to", ...))
     Checker.writable([path])
     with opened(path, whole=True) as hdul:  # a damaged .gz file would get a checksum that is right
         index = image_hdu_index(hdul, hdu)

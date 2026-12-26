@@ -36,7 +36,7 @@ from astropy.io import fits
 from astropy.time import Time
 
 from myraflib import _adv, _header, _planes, _storage
-from myraflib.errors import FileFormatError
+from myraflib.errors import Advice, FileFormatError
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,8 @@ def _open_video(path: Path) -> Any:
     if not path.is_file():
         raise FileNotFoundError(f"{path} does not exist")
     if is_adv(path):
-        raise FileFormatError(f"{path} is an ADV file, not a common video: use from_adv")
+        raise FileFormatError(f"{path} is an ADV file, not a common video",
+                              advice=Advice("read it with {}", method="FitsArray.from_adv"))
     capture = cv2.VideoCapture(str(path))
     if not capture.isOpened():
         raise FileFormatError(f"{path} cannot be read as a video")

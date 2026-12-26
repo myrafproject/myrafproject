@@ -28,7 +28,7 @@ from astropy.io import fits
 from astropy.table import Column, MaskedColumn, QTable
 
 from myraflib._version import __version__
-from myraflib.errors import HeaderKeyError
+from myraflib.errors import Advice, ArgumentError, HeaderKeyError
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
@@ -293,7 +293,8 @@ def hedit(
                 logger.info("%s is not in the header; nothing to delete", key)
         return result
     if values is None:
-        raise ValueError("give values, or delete=True")
+        raise ArgumentError("there are no values to write", advice=Advice(
+            "give them, or use {} to remove the keywords", "delete"))
     value_list = Fixer.to_list(values) if isinstance(values, (list, tuple)) else [values] * len(key_list)
     Checker.length("values", value_list, len(key_list))
     comment_list: list[str | None] = [None] * len(key_list)

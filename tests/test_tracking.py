@@ -164,7 +164,7 @@ def test_no_wcs_gives_an_unmatched_measurement_and_blank_frames_are_skipped() ->
 
 def test_tracking_arguments(moved_frames: tuple[FitsArray, list[np.ndarray]]) -> None:
     frames, _ = moved_frames
-    with pytest.raises(ValueError, match="give the positions"):
+    with pytest.raises(ValueError, match="no positions to measure; give them, or use track=True"):
         frames.photometry()
     with pytest.raises(IndexError, match="reference=3 is outside"):
         frames.photometry(track=True, reference=3)

@@ -27,7 +27,8 @@ from myraflib import (
     _storage, _timing, _worker, _writing, temp,
 )
 from myraflib.errors import (
-    Cancelled, FileFormatError, HeaderKeyError, OverCorrectionError, ShapeMismatchError, UnitMismatchError,
+    Advice, ArgumentError, Cancelled, FileFormatError, HeaderKeyError, OverCorrectionError, ShapeMismatchError,
+    UnitMismatchError,
 )
 from myraflib.fits import Fits
 from myraflib.protocol import CancelEvent, Progress
@@ -826,8 +827,8 @@ class FitsArray:
             mine = [self._identity(image) for image in self._images]
             theirs = [self._identity(image) for image in other._images]
             if save_to is None and any(image in mine and mine.index(image) != row for row, image in enumerate(theirs)):
-                raise ValueError("an image cannot be changed in place and be the other image of another one: "
-                                 "write copies with save_to")
+                raise ArgumentError("an image cannot be changed in place and be the other image of another one",
+                                    advice=Advice("write copies ({})", "save_to", ...))
             return self._images_of("imarith", save_to, operator=operator, reverse=reverse,
                                    each={"other": other._images})
         if isinstance(other, Fits):
@@ -953,8 +954,9 @@ class FitsArray:
             images = {self._identity(image) for image in self._images}
             for master in masters.values():
                 if self._identity(master) in images:
-                    raise ValueError(f"{master.label} is one of the images: in place it would be corrected with itself "
-                                     "and lost; leave it out, or write copies with save_to")
+                    raise ArgumentError(
+                        f"{master.label} is one of the images: in place it would be corrected with itself and lost",
+                        advice=Advice("leave it out, or write copies ({})", "save_to", ...))
         outlines = {name: master._outline() for name, master in masters.items()}
         for image in self._images:
             outline = image._outline()
@@ -1219,7 +1221,8 @@ class FitsArray:
         }
         if not track:
             if xs is None:
-                raise ValueError("give the positions to measure (xs), or track=True to track the reference's stars")
+                raise ArgumentError("there are no positions to measure", advice=Advice(
+                    "give them, or use {} to follow the reference's stars", "track"))
             tables = self._each("photometry", xs, ys, calgorithm=calgorithm or "none", parallel=True, **options)
             for order, table in enumerate(tables, start=1):
                 table["order"] = order
@@ -1240,7 +1243,8 @@ class FitsArray:
             sources = _photometry.source_positions(ccd)
             if xs is None:
                 if not len(sources):
-                    raise ValueError("the reference has no clean sources to track; give the positions (xs)")
+                    raise ArgumentError("the reference has no clean sources to track",
+                                        advice=Advice("give the positions ({})", "xs", ...))
                 points = sources
             else:
                 points = np.column_stack(chosen._pixels(xs, ys))

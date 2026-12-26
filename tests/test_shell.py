@@ -475,19 +475,19 @@ def test_errors_are_in_the_words_of_the_window(window: MainWindow, tmp_path: Pat
     assert said(Checker.overwrite, [packed], False) == f"{packed} exists"
     corrected = said(Checker.not_corrected, {"FLATCOR": "done"}, "FLATCOR", "flat", False)
     assert corrected == ("the image is already flat corrected (FLATCOR = 'done'); "
-                         "tick “Correct again” to correct it again")
+                         "use “Correct again” to correct it again")
     assert said(Checker.resampling, "sinc", "wrap", False).endswith(
-        "'spline3', or tick “As IRAF (exact pixels, slower)”")
+        "'spline3', or “As IRAF (exact pixels, slower)”")
     assert said(Fits.from_path(packed).hedit, "A", 1) == (
-        f"{packed.name}: a bzip2 file cannot be edited in place; write a copy")
+        f"{packed.name}: a bzip2 file cannot be edited in place; write a copy (“Save to”)")
     images = FitsArray([Fits.from_path(packed)])
-    assert said(images.ccdproc, images[0]).endswith("leave it out, or write copies")
+    assert said(images.ccdproc, images[0]).endswith("leave it out, or write copies (“Save to”)")
     assert said(Fits.from_path(packed).shift_time, 1) == f"{packed}: the header has no 'DATE-OBS' keyword"  # no quotes
     assert error_text(RuntimeError()) == "RuntimeError"
     for tool, field in (("CCDProc", "force"), ("Shift", "matchIraf")):  # the fields have these names
         window.tools[tool].trigger()
         (box,) = [box for box in window.ui.mdi.findChildren(QtWidgets.QCheckBox) if box.objectName() == field]
-        assert any(f"“{box.text()}”" in words for words in WORDS.values())
+        assert box.text() in WORDS.values()
 
 
 def test_form_errors_cancel_and_closing(loaded: MainWindow, qtbot: Any, monkeypatch: pytest.MonkeyPatch) -> None:

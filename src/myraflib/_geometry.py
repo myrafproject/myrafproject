@@ -31,7 +31,7 @@ from scipy.signal import convolve2d
 from myraflib import _detection, _interp, _matching, _sky
 from myraflib._ccd import ccd_like, std_of
 from myraflib._storage import INTEGER_TYPES, LOOKUP_TABLES
-from myraflib.errors import MatchError, MYRafError
+from myraflib.errors import Advice, MatchError, MYRafError
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
@@ -384,8 +384,8 @@ def star_transform(ccd: CCDData, reference: CCDData) -> tuple[Matrix, Matrix]:
     try:
         found, (matched, _) = _matching.find_transform(source, target, kind="similarity")
     except MatchError as exc:
-        raise MatchError(f"cannot align by stars ({exc}; source = image, target = reference); "
-                         "try method='wcs' if both images are plate solved") from exc
+        raise MatchError(f"cannot align by stars ({exc}; source = image, target = reference)",
+                         advice=Advice("try {} if both images are plate solved", "method", "wcs")) from exc
     matrix, offset = _matching.affine_parts(found)
     logger.info("aligned by %d stars: rotation %.4f deg, scale %.6f, shift (%.3f, %.3f)", len(matched),
                 np.rad2deg(found.rotation), found.scale, offset[0], offset[1])

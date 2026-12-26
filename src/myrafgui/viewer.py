@@ -64,12 +64,13 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from myrafgui import picture, style
 from myrafgui.canvas import CanvasView, ColourBar, Image, format_number
 from myrafgui.marks import Layers
-from myrafgui.messages import error_text
+from myrafgui.messages import WORDS, error_text
 from myrafgui.picking import REACH, Overlay, Picker
 from myrafgui.room import LINES, SMALLEST, Room
 from myrafgui.ui.ui_viewer import Ui_Viewer
 from myraflib import _sky, _storage, temp
 from myraflib.config import config
+from myraflib.errors import CubeError
 from myraflib.fits import Fits
 from myraflib.fitsarray import file_stem
 
@@ -132,8 +133,8 @@ def celestial_wcs(header: fits.Header) -> WCS | None:
 def unreadable(path: Path, exc: Exception) -> str:
     """Return that ``path`` cannot be read, and why: without the path; for a cube, with the form that reads it."""
     reason = error_text(exc).removeprefix(str(path)).lstrip(": ") or type(exc).__name__
-    if "from_cube" in reason:
-        reason = "a cube: use Import pictures, video or cube"
+    if isinstance(exc, CubeError):  # shorter: the line has room for some 70 letters
+        reason = f"a cube: use {WORDS['FitsArray.from_cube']}"
     return reason if reason.startswith("cannot be read") else f"cannot be read ({reason})"
 
 

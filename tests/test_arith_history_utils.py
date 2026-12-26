@@ -289,7 +289,7 @@ def test_checker() -> None:
     for bad in ("05:41:00", None, "abc"):
         with pytest.raises(ValueError):
             Checker.number(bad)
-    with pytest.raises(DisplayError, match="--output"):
+    with pytest.raises(DisplayError, match="save to a file instead"):
         Checker.display()  # tests run on Agg
     with mock.patch("matplotlib.get_backend", return_value="QtAgg"):
         Checker.display()

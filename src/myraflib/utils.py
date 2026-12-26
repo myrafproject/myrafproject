@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from numbers import Integral, Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -18,8 +18,8 @@ import numpy as np
 import numpy.typing as npt
 
 from myraflib.errors import (
-    ApiKeyError, DisplayError, NotSolvedError, OperatorError, OverCorrectionError, OverwriteError, ShapeMismatchError,
-    UnitMismatchError,
+    Advice, ApiKeyError, ArgumentError, DisplayError, MYRafError, NotSolvedError, OperatorError, OverCorrectionError,
+    OverwriteError, ReadOnlyError, ShapeMismatchError, UnitMismatchError,
 )
 
 if TYPE_CHECKING:
@@ -127,14 +127,15 @@ class Checker:
         """Raise :class:`OverwriteError` if one of ``files`` is there already, unless replacing it is ``allowed``."""
         taken = None if allowed else next((path for path in files if path.exists()), None)
         if taken is not None:
-            raise OverwriteError(f"{taken} exists; pass overwrite=True to replace it")
+            raise OverwriteError(f"{taken} exists", advice=Advice("use {} to replace it", "overwrite"))
 
     @staticmethod
     def writable(files: Iterable[Path]) -> None:
-        """Raise ``PermissionError`` if one of ``files`` is write-protected: the system would let it be replaced."""
+        """Raise :class:`ReadOnlyError` if one of ``files`` is write-protected: the system would let it be replaced."""
         for path in files:
             if path.exists() and not os.access(path, os.W_OK):
-                raise PermissionError(f"{path}: the file is write-protected; write a copy (save_to=...)")
+                raise ReadOnlyError(f"{path}: the file is write-protected",
+                                    advice=Advice("write a copy ({})", "save_to", ...))
 
     @staticmethod
     def display(notebook: bool = False) -> None:
@@ -150,9 +151,9 @@ class Checker:
         if notebook and backend.endswith("inline"):  # "inline", or "module://matplotlib_inline.backend_inline"
             return
         if backend not in backend_registry.list_builtin(BackendFilter.INTERACTIVE):
-            raise DisplayError(
-                "no window can be opened here: save to a file instead (output=... in Python, --output in the "
-                "CLI), or install Tk (e.g. the python3-tk package) or the GUI extra (pip install \"myraf[gui]\")")
+            raise DisplayError("no window can be opened here", advice=Advice(
+                "save to a file instead ({}), or install Tk (e.g. the python3-tk package) or the GUI extra "
+                "(pip install \"myraf[gui]\")", "output", ...))
 
     @staticmethod
     def choice(name: str, value: str, choices: Sequence[str]) -> None:
@@ -162,7 +163,7 @@ class Checker:
 
     @staticmethod
     def resampling(interpolant: str, boundary: str, match_iraf: bool) -> None:
-        """Raise ``ValueError`` unless ``interpolant`` and ``boundary`` can be used.
+        """Raise an error, a ``ValueError``, unless ``interpolant`` and ``boundary`` can be used.
 
         Every IRAF interpolant works with ``match_iraf=True``; without it, only
         those with a fast (scipy) equivalent.
@@ -170,24 +171,23 @@ class Checker:
         Checker.choice("interpolant", interpolant, INTERPOLANTS)
         Checker.choice("boundary", boundary, BOUNDARIES)
         if not match_iraf and interpolant not in FAST_INTERPOLANTS:
-            raise ValueError(
-                f"interpolant={interpolant!r} has no fast equivalent; use one of "
-                f"{', '.join(map(repr, FAST_INTERPOLANTS))}, or match_iraf=True"
-            )
+            raise ArgumentError(f"interpolant={interpolant!r} has no fast equivalent", advice=Advice(
+                f"use one of {', '.join(map(repr, FAST_INTERPOLANTS))}, or {{}}", "match_iraf"))
 
     @staticmethod
     def not_corrected(header: Mapping[str, Any] | None, key: str, what: str, force: bool) -> None:
         """Raise :class:`OverCorrectionError` if ``header`` has ``key`` (e.g. ``ZEROCOR``) and ``force`` is False."""
         if header and key in header and not force:
-            raise OverCorrectionError(f"the image is already {what} corrected ({key} = {header[key]!r}); "
-                                      "pass force=True to correct it again")
+            raise OverCorrectionError(f"the image is already {what} corrected ({key} = {header[key]!r})",
+                                      advice=Advice("use {} to correct it again", "force"))
 
     @staticmethod
     def solved(ccd: Any, name: str = "image") -> None:
         """Raise :class:`NotSolvedError` unless ``ccd`` has a celestial WCS; ``name`` says which image."""
         wcs = getattr(ccd, "wcs", None)
         if wcs is None or not wcs.has_celestial:
-            raise NotSolvedError(f"the {name} has no celestial WCS; plate solve it first (solve_field)")
+            raise NotSolvedError(f"the {name} has no celestial WCS",
+                                 advice=Advice("plate solve it first ({})", method="solve_field"))
 
     @staticmethod
     def shift_bounds(x_shift: float, y_shift: float, shape: tuple[int, ...]) -> None:
@@ -205,8 +205,8 @@ class Checker:
     def api_key(key: str | None) -> None:
         """Raise :class:`ApiKeyError` if no astrometry.net API key is given."""
         if not key:
-            raise ApiKeyError(f"an astrometry.net API key is needed: get a free one at {API_KEY_HELP}, "
-                              "then pass api_key= or set it in the settings")
+            raise ApiKeyError(f"an astrometry.net API key is needed, a free one is at {API_KEY_HELP}",
+                              advice=Advice("give it with {}, or set it in the settings", "api_key", ...))
 
 
 class Fixer:
@@ -336,10 +336,15 @@ class Fixer:
         return text
 
     @staticmethod
-    def error_text(exc: BaseException) -> str:
-        """Return what an error says: without the quotes that a ``KeyError`` adds, and its name when it says nothing."""
-        text = str(exc.args[0]) if isinstance(exc, KeyError) and exc.args else str(exc).strip()
-        return text or type(exc).__name__
+    def error_text(exc: BaseException, say: Callable[[Advice], str] = str) -> str:
+        """Return what an error says: without the quotes that a ``KeyError`` adds, and its name when it says nothing.
+
+        ``say`` gives the words for the advice of an error of MYRaf; empty ones leave it out.
+        """
+        own = isinstance(exc, (KeyError, MYRafError)) and exc.args
+        text = (str(exc.args[0]) if own else str(exc).strip()) or type(exc).__name__
+        advice = say(exc.advice) if isinstance(exc, MYRafError) and exc.advice is not None else ""
+        return f"{text}; {advice}" if advice else text
 
     @staticmethod
     def text_value(text: str) -> Any:

@@ -19,7 +19,7 @@ from astropy.time import Time
 
 from myraflib import _readers, temp
 from myraflib.config import config
-from myraflib.errors import Cancelled, FileFormatError, OverwriteError
+from myraflib.errors import Cancelled, CubeError, FileFormatError, OverwriteError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray, file_stem, frame_names, picture_names
 
@@ -201,7 +201,7 @@ def test_not_a_cube(tmp_path: Path, cube: Path) -> None:
         FitsArray.from_cube(flat, hdu=0)
     with pytest.raises(FileNotFoundError):
         FitsArray.from_cube(tmp_path / "missing.fits")
-    with pytest.raises(FileFormatError, match="read a cube with FitsArray.from_cube"):
+    with pytest.raises(CubeError, match="a cube, not an image; read it with FitsArray.from_cube"):
         Fits.from_path(cube).data()
 
 

@@ -61,7 +61,7 @@ def test_draw_origin_lower_and_marks(sample: Fits) -> None:
 
 
 def test_no_window_message(sample: Fits) -> None:
-    with pytest.raises(DisplayError, match="--output"):
+    with pytest.raises(DisplayError, match=r"save to a file instead \(output=\.\.\.\)"):
         sample.show()
     with pytest.raises(DisplayError):
         sample.coordinate_picker()
