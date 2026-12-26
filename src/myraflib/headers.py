@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 import numpy as np
 from astropy.io.fits.header import Header
 
-__all__ = ["EXPOSURES", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
+__all__ = ["EXPOSURES", "of_image", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
 
 # Keywords with the exposure time
 EXPOSURES = ("EXPTIME", "EXPOSURE", "XPOSURE", "EXP_TIME", "ITIME", "DARKTIME", "MY-EXPTM")
@@ -21,6 +21,20 @@ WCS_KEYWORD = re.compile(
 )
 
 Polynomial = Dict[Tuple[int, int], float]
+
+
+def of_image(primary: Header, extension: Header) -> Header:
+    """
+    The header of an image in an extension, with the keywords of the primary HDU that count for it.
+
+    Those are the ones the extension doesn't have itself. If the extension has a WCS, the one of
+    the primary HDU is left out, and with INHERIT = F everything is.
+    """
+    header = extension.copy()
+    if header.get("INHERIT") is not False:
+        inherited = primary.copy(strip=True)
+        header.extend(without_wcs(inherited) if "CTYPE1" in header else inherited, unique=True)
+    return header
 
 
 def to_save(header: Header) -> Header:
