@@ -12,9 +12,11 @@ class Fixer:
     @staticmethod
     def smallest_data_type(data: Any) -> Any:
         """
-        Returns the smallest data type for the give array without data loss.
+        Returns the smallest data type that holds the given array.
 
-        stolen from: https://stackoverflow.com/questions
+        Whole numbers get the smallest type of integers they fit in. As soon as one
+        value has decimals, or is NaN or infinite, it is 32-bit float, the usual type of
+        reduced images (about 7 digits), or 64-bit float if the values don't fit in that.
 
         Parameters
         ----------
@@ -24,16 +26,27 @@ class Fixer:
         Returns
         -------
         Any
-            the smallest data type for the give array
+            the smallest data type for the given array
         """
-        arr_min = data.min()
-        arr_max = data.max()
+        data = np.asarray(data)
+        if data.size == 0:
+            return data.dtype
+
+        if data.dtype.kind == "f" and not (np.isfinite(data).all() and (data == np.trunc(data)).all()):
+            sizes = np.abs(data[np.isfinite(data) & (data != 0)])
+            limits = np.finfo("f4")
+            if sizes.size and (sizes.max() > limits.max or sizes.min() < limits.tiny):
+                return np.dtype("f8")
+            return np.dtype("f4")
+
+        # As int, because the limits of the 64-bit types are rounded when compared with a float
+        arr_min, arr_max = int(data.min()), int(data.max())
         for data_type in ["u1", "i1", "u2", "i2", "u4", "i4", "u8", "i8"]:
             iinfo = np.iinfo(np.dtype(data_type))
             if arr_min >= int(iinfo.min) and arr_max <= int(iinfo.max):
                 return np.dtype(data_type)
 
-        return np.dtype(np.uint)
+        return np.dtype("f8")
 
     @staticmethod
     def key_value_pair(keys: Union[str, List[str]],
