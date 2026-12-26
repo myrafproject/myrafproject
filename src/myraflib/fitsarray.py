@@ -27,7 +27,7 @@ from .error import ImageError, NumberOfElementError, OverCorrection, Unsolvable,
 from .fits import Fits
 from .headers import EXPOSURES, name_of
 from .models import DataArray, NUMERICS
-from .utils import Fixer, Check
+from .utils import Fixer, Check, outliers
 
 __all__ = ["FitsArray"]
 
@@ -1792,8 +1792,9 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
-            and the highest value of each pixel, and needs at least 3 images
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         weights: float or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
             The median does not use them, which gives a warning
@@ -1830,7 +1831,9 @@ class FitsArray(DataArray):
 
         if clipping is not None:
             if "sigma".startswith(clipping):
-                combiner.sigma_clipping()
+                if len(self) < 3:
+                    self.logger.warning("sigma needs at least 3 images to tell which one is wrong. All are used")
+                combiner.data_arr.mask |= outliers(np.ma.masked_invalid(combiner.data_arr).filled(np.nan))
             else:
                 if len(self) < 3:
                     self.logger.error("minmax needs at least 3 images")
@@ -1903,8 +1906,9 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
-            and the highest value of each pixel, and needs at least 3 images
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -1935,8 +1939,9 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
-            and the highest value of each pixel, and needs at least 3 images
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
             The median does not use them, which gives a warning
@@ -1974,8 +1979,9 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
-            and the highest value of each pixel, and needs at least 3 images
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
             The median does not use them, which gives a warning

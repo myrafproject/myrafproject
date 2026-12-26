@@ -99,6 +99,31 @@ def test_sigma_leaves_no_hole_where_it_leaves_out_a_pixel(make, weights):
     np.testing.assert_allclose(images.combine(clipping="sigma", weights=weights).data(), 100)
 
 
+@pytest.mark.parametrize("whole", [False, True])
+@pytest.mark.parametrize("number", [3, 4, 5, 10, 15])
+def test_sigma_leaves_out_cosmic_rays_and_little_else(make, number, whole):
+    """An outlier among up to 10 images is never 3 standard deviations from the mean: it is a part of both."""
+    random = np.random.default_rng(number)
+    data = random.normal(1000, 3, (number, 60, 80))
+    if whole:
+        data = np.rint(data)
+    clean = data.mean(axis=0)
+    hit = random.random(clean.shape) < 0.03
+    data[1][hit] += random.uniform(100, 50_000, hit.sum())
+
+    result = FitsArray([make(each, f"image{i}.fits") for i, each in enumerate(data)]).combine(clipping="sigma").data()
+    assert np.abs(result[hit] - 1000).max() < 15
+    # Good pixels that are left out make the result noisier than the mean of all
+    assert result[~hit].std() < 1.06 * clean[~hit].std()
+    assert result.mean() == pytest.approx(1000, abs=0.1)
+
+
+def test_sigma_with_two_images_says_that_it_cannot_choose(struck, caplog):
+    result = struck[2:4].combine(clipping="sigma")
+    assert result.data()[1, 3] == pytest.approx((60_000 + 103) / 2)
+    assert "at least 3" in caplog.text
+
+
 def test_pixels_without_a_value_are_left_out(make):
     data = np.full((3, 4, 5), 100.0)
     data[1, 2, 2] = np.nan
