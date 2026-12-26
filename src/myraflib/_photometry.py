@@ -40,9 +40,9 @@ from astropy.wcs import WCS
 from photutils.aperture import CircularAnnulus, CircularAperture
 from scipy.ndimage import maximum_filter, uniform_filter
 
-from myraflib import _sky, _timing
+from myraflib import _header, _sky, _timing
 from myraflib._version import __version__
-from myraflib.errors import CoordinateError, HeaderKeyError
+from myraflib.errors import CoordinateError
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
@@ -83,12 +83,7 @@ FloatArray = npt.NDArray[np.float64]
 
 def header_number(header: fits.Header | None, value: float | str, name: str) -> float:
     """Return ``value``, or the number in header keyword ``value`` when it is a string."""
-    if not isinstance(value, str):
-        return float(value)
-    try:
-        return float(header[value])  # type: ignore[index]
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HeaderKeyError(f"{name}: header keyword {value!r} is missing or not a number") from exc
+    return _header.number(header, value, name) if isinstance(value, str) else float(value)
 
 
 def _box(shape: tuple[int, ...], x: float, y: float, half: int) -> tuple[slice, slice, bool]:

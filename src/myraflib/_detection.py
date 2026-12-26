@@ -32,6 +32,7 @@ from photutils.segmentation import SegmentationImage, SourceCatalog, SourceFinde
 from photutils.segmentation.deblend import DeblendWarning
 from photutils.utils import NoDetectionsWarning
 
+from myraflib._ccd import ccd_like
 from myraflib.utils import Fixer
 
 logger = logging.getLogger(__name__)
@@ -97,8 +98,7 @@ def background_level(ccd: CCDData, box_size: int = 64, filter_size: int = 3) -> 
 def background_map(ccd: CCDData, box_size: int = 64, filter_size: int = 3, rms: bool = False) -> CCDData:
     """Return the background (or its RMS) as an image of the same size, with the header and WCS of ``ccd``."""
     bkg = background(ccd, box_size, filter_size)
-    return CCDData(np.asarray(bkg.background_rms if rms else bkg.background, dtype=np.float32), unit=ccd.unit,
-                   meta=ccd.meta.copy() if ccd.meta else None, wcs=ccd.wcs.deepcopy() if ccd.wcs is not None else None)
+    return ccd_like(ccd, np.asarray(bkg.background_rms if rms else bkg.background, dtype=np.float32))
 
 
 def _segment(

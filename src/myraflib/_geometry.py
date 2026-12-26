@@ -23,12 +23,13 @@ from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
-from astropy.nddata import CCDData, StdDevUncertainty
+from astropy.nddata import CCDData
 from astropy.wcs import WCS, DistortionLookupTable, Sip
 from scipy import ndimage
 from scipy.signal import convolve2d
 
 from myraflib import _detection, _interp, _matching, _sky
+from myraflib._ccd import ccd_like, std_of
 from myraflib._storage import INTEGER_TYPES, LOOKUP_TABLES
 from myraflib.errors import MatchError, MYRafError
 from myraflib.utils import Checker, Fixer
@@ -186,42 +187,31 @@ def _sample(ccd: CCDData, in_x: npt.NDArray[np.float64], in_y: npt.NDArray[np.fl
     """Return a new image whose pixel ``(row, col)`` is ``ccd`` at ``(in_x[row, col], in_y[row, col])``."""
     near_x, near_y = np.rint(in_x), np.rint(in_y)
     whole = np.all(np.abs(in_x - near_x) < _WHOLE_PIXEL) and np.all(np.abs(in_y - near_y) < _WHOLE_PIXEL)
-    rows, cols = near_y.astype(np.int64), near_x.astype(np.int64)
+    std = std_of(ccd)
 
     if whole:
+        rows, cols = near_y.astype(np.int64), near_x.astype(np.int64)
         data = _gather(np.asarray(ccd.data), rows, cols, boundary, constant)
-        std = None
-        if ccd.uncertainty is not None:
-            std = _gather(_std_array(ccd), rows, cols, boundary, 0.0).astype(np.float32)
+        if std is not None:
+            std = _gather(std, rows, cols, boundary, 0.0).astype(np.float32)
     else:
         order = _SPLINE_ORDER[interpolant]
         mode = _SCIPY_MODE[boundary]
         coordinates = np.stack([in_y, in_x])
         data = ndimage.map_coordinates(np.asarray(ccd.data, dtype=np.float64), coordinates, order=order,
                                        mode=mode, cval=constant).astype(np.float32)
-        std = None
-        if ccd.uncertainty is not None:
-            std = ndimage.map_coordinates(_std_array(ccd).astype(np.float64), coordinates, order=order,
+        if std is not None:
+            std = ndimage.map_coordinates(std.astype(np.float64), coordinates, order=order,
                                           mode=mode, cval=0.0).astype(np.float32)
-    mask = None
-    if ccd.mask is not None:
-        mask = np.asarray(_gather(np.asarray(ccd.mask, bool), rows, cols, boundary, False), dtype=bool)
-    return _new_ccd(ccd, data, wcs, mask, std)
+    mask = None if ccd.mask is None else _nearest_mask(ccd.mask, in_x, in_y, boundary)
+    return ccd_like(ccd, data, std, wcs=wcs, mask=mask)
 
 
-def _std_array(ccd: CCDData) -> npt.NDArray[np.float32]:
-    unc = ccd.uncertainty
-    if not isinstance(unc, StdDevUncertainty):
-        unc = unc.represent_as(StdDevUncertainty)
-    return np.asarray(unc.array, dtype=np.float32)
-
-
-def _new_ccd(ccd: CCDData, data: npt.NDArray[np.generic], wcs: WCS | None,
-             mask: npt.NDArray[np.bool_] | None, std: npt.NDArray[np.float32] | None) -> CCDData:
-    return CCDData(
-        data, unit=ccd.unit, meta=ccd.meta.copy() if ccd.meta else None, wcs=wcs, mask=mask,
-        uncertainty=StdDevUncertainty(std) if std is not None else None,
-    )
+def _nearest_mask(mask: npt.ArrayLike, in_x: npt.NDArray[np.float64], in_y: npt.NDArray[np.float64],
+                  boundary: str) -> npt.NDArray[np.bool_]:
+    """Return ``mask`` at the pixels nearest to ``(in_x, in_y)``; with ``constant`` nothing outside is masked."""
+    rows, cols = np.rint(in_y).astype(np.int64), np.rint(in_x).astype(np.int64)
+    return np.asarray(_gather(np.asarray(mask, bool), rows, cols, boundary, False), dtype=bool)
 
 
 # ----- operations --------------------------------------------------------------
@@ -242,9 +232,11 @@ def crop(ccd: CCDData, x: int, y: int, width: int, height: int) -> CCDData:
     rows, cols = slice(y, y + height), slice(x, x + width)
     data = np.asarray(ccd.data)[rows, cols].copy()
     mask = np.asarray(ccd.mask)[rows, cols].copy() if ccd.mask is not None else None
-    std = _std_array(ccd)[rows, cols].copy() if ccd.uncertainty is not None else None
+    std = std_of(ccd)
+    if std is not None:
+        std = std[rows, cols].copy()
     wcs = transform_wcs(ccd.wcs, np.eye(2), (-x, -y), data.shape) if ccd.wcs is not None else None
-    return _new_ccd(ccd, data, wcs, mask, std)
+    return ccd_like(ccd, data, std, wcs=wcs, mask=mask)
 
 
 def bin_image(ccd: CCDData, factor_x: int, factor_y: int, method: str = "average") -> CCDData:
@@ -268,9 +260,9 @@ def bin_image(ccd: CCDData, factor_x: int, factor_y: int, method: str = "average
 
     total = block_sum(np.asarray(ccd.data))
     data = (total / count if method == "average" else total).reshape(out_shape).astype(np.float32)
-    std = None
-    if ccd.uncertainty is not None:
-        root = np.sqrt(block_sum(_std_array(ccd).astype(np.float64) ** 2))
+    std = std_of(ccd)
+    if std is not None:
+        root = np.sqrt(block_sum(std.astype(np.float64) ** 2))
         std = (root / count if method == "average" else root).reshape(out_shape).astype(np.float32)
     mask = None
     if ccd.mask is not None:
@@ -278,7 +270,7 @@ def bin_image(ccd: CCDData, factor_x: int, factor_y: int, method: str = "average
     matrix = np.diag([1 / factor_x, 1 / factor_y])
     offset = (-(factor_x - 1) / (2 * factor_x), -(factor_y - 1) / (2 * factor_y))
     wcs = transform_wcs(ccd.wcs, matrix, offset, out_shape) if ccd.wcs is not None else None
-    return _new_ccd(ccd, data, wcs, mask, std)
+    return ccd_like(ccd, data, std, wcs=wcs, mask=mask)
 
 
 def shift(ccd: CCDData, x_shift: float, y_shift: float, interpolant: str = "linear",
@@ -303,16 +295,14 @@ def _iraf_shift(ccd: CCDData, x_shift: float, y_shift: float, interpolant: str, 
     if whole is not None:
         return _resample(ccd, np.eye(2), whole, shape, "nearest", boundary, constant)
     data = _interp.imshift(np.asarray(ccd.data), x_shift, y_shift, interpolant, boundary, constant)
-    std = None
-    if ccd.uncertainty is not None:
-        std = _interp.imshift(_std_array(ccd), x_shift, y_shift, interpolant, boundary, 0.0)
+    std = std_of(ccd)
+    if std is not None:
+        std = _interp.imshift(std, x_shift, y_shift, interpolant, boundary, 0.0)
     mask = None
     if ccd.mask is not None:
-        in_x, in_y = _affine_lookup(np.eye(2), (x_shift, y_shift), shape)
-        rows, cols = np.rint(in_y).astype(np.int64), np.rint(in_x).astype(np.int64)
-        mask = np.asarray(_gather(np.asarray(ccd.mask, bool), rows, cols, boundary, False), dtype=bool)
+        mask = _nearest_mask(ccd.mask, *_affine_lookup(np.eye(2), (x_shift, y_shift), shape), boundary)
     wcs = transform_wcs(ccd.wcs, np.eye(2), (x_shift, y_shift), shape) if ccd.wcs is not None else None
-    return _new_ccd(ccd, data, wcs, mask, std)
+    return ccd_like(ccd, data, std, wcs=wcs, mask=mask)
 
 
 def rotation_matrix(angle: float) -> Matrix:
@@ -354,17 +344,15 @@ def _iraf_sample(ccd: CCDData, mapping: _interp.Mapping, shape: tuple[int, int],
                  interpolant: str, boundary: str, constant: float) -> CCDData:
     """``_sample`` with IRAF ``geotran``'s pixel values; the mask follows the nearest pixels."""
     data = _interp.geotran(np.asarray(ccd.data), mapping, shape, interpolant, boundary, constant)
-    std = None
-    if ccd.uncertainty is not None:
-        std = _interp.geotran(_std_array(ccd), mapping, shape, interpolant, boundary, 0.0)
+    std = std_of(ccd)
+    if std is not None:
+        std = _interp.geotran(std, mapping, shape, interpolant, boundary, 0.0)
     mask = None
     if ccd.mask is not None:
         rows, cols = np.indices(shape)
         in_x, in_y = mapping((cols + 1).astype(np.float32), (rows + 1).astype(np.float32))
-        near_rows = np.rint(in_y.astype(np.float64) - 1).astype(np.int64)
-        near_cols = np.rint(in_x.astype(np.float64) - 1).astype(np.int64)
-        mask = np.asarray(_gather(np.asarray(ccd.mask, bool), near_rows, near_cols, boundary, False), dtype=bool)
-    return _new_ccd(ccd, data, wcs, mask, std)
+        mask = _nearest_mask(ccd.mask, in_x.astype(np.float64) - 1, in_y.astype(np.float64) - 1, boundary)
+    return ccd_like(ccd, data, std, wcs=wcs, mask=mask)
 
 
 Lookup = Callable[[npt.NDArray[np.float64], npt.NDArray[np.float64]],

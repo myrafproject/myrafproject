@@ -27,6 +27,7 @@ from astropy.io import fits
 from astropy.nddata import CCDData, InverseVariance, NDUncertainty, VarianceUncertainty
 
 from myraflib import _header, _imcombine, _storage
+from myraflib._ccd import ccd_like
 from myraflib.errors import HeaderKeyError
 from myraflib.utils import Checker
 
@@ -66,11 +67,8 @@ def _finish(result: CCDData, science: CCDData, key: str, note: str) -> CCDData:
     """Return ``result`` as float32 with the science image's header and WCS, and IRAF's keyword set."""
     header = _header.copied(science.meta)
     header[key] = note
-    return CCDData(
-        np.asarray(result.data, dtype=np.float32), unit=result.unit, meta=header,
-        wcs=science.wcs.deepcopy() if science.wcs is not None else None,
-        mask=result.mask, uncertainty=_scaled(result.uncertainty, 1.0),
-    )
+    return ccd_like(science, np.asarray(result.data, dtype=np.float32), unit=result.unit, meta=header,
+                    mask=result.mask, uncertainty=_scaled(result.uncertainty, 1.0))
 
 
 def _as_float(ccd: CCDData) -> CCDData:
@@ -86,14 +84,6 @@ def zero_correction(ccd: CCDData, zero: CCDData, zero_name: str, force: bool = F
     Checker.unit(ccd.unit, zero.unit, "zero", convert=True)
     result = ccdproc.subtract_bias(_as_float(ccd), _as_float(zero))
     return _finish(result, ccd, ZERO_KEY, f"Zero level correction image is {zero_name}")
-
-
-def exposure_of(header: Mapping[str, Any], key: str) -> float:
-    """Return the exposure time in header keyword ``key``."""
-    try:
-        return float(header[key])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise HeaderKeyError(f"header keyword {key!r} is missing or not a number") from exc
 
 
 def _scale_key(header: Mapping[str, Any], dark: Mapping[str, Any], exposure: str | None) -> str | None:
@@ -115,10 +105,10 @@ def dark_scale(header: Mapping[str, Any], dark: Mapping[str, Any], exposure: str
         if exposure is not None:
             logger.warning("no DARKTIME or EXPTIME in both images; the dark is not scaled")
         return 1.0
-    of_dark = exposure_of(dark, key)
+    of_dark = _header.number(dark, key)
     if not of_dark:
         raise HeaderKeyError(f"the dark's {key} is 0, so it cannot be scaled")
-    return exposure_of(header, key) / of_dark
+    return _header.number(header, key) / of_dark
 
 
 def check_masters(image: Outline, masters: Mapping[str, Outline], exposure: str | None, force: bool) -> None:
@@ -198,12 +188,9 @@ def cosmic_clean(ccd: CCDData, **params: Any) -> CCDData:
     # leaves the uncertainty as it was.
     applied = params.get("gain_apply", True)
     unit = ccd.unit * u.electron / u.adu if applied and not ccd.unit.is_equivalent(u.electron) else ccd.unit
-    return CCDData(
-        np.asarray(result.data, dtype=np.float32), unit=unit, meta=_header.copied(ccd.meta),
-        wcs=ccd.wcs.deepcopy() if ccd.wcs is not None else None,
-        mask=None if ccd.mask is None else np.array(ccd.mask, dtype=bool),
-        uncertainty=_scaled(ccd.uncertainty, params.get("gain", 1.0) if applied else 1.0),
-    )
+    return ccd_like(ccd, np.asarray(result.data, dtype=np.float32), unit=unit,
+                    mask=None if ccd.mask is None else np.array(ccd.mask, dtype=bool),
+                    uncertainty=_scaled(ccd.uncertainty, params.get("gain", 1.0) if applied else 1.0))
 
 
 def _scaled(uncertainty: NDUncertainty | None, factor: float) -> NDUncertainty | None:
@@ -239,7 +226,7 @@ def scale_factors(ccds: Sequence[CCDData], scale: str, exposure: str = "EXPTIME"
     if scale == "none":
         return np.ones(len(ccds), dtype=np.float32)
     if scale == "exposure":
-        levels = [max(0.001, exposure_of(ccd.meta, exposure)) for ccd in ccds]
+        levels = [max(0.001, _header.number(ccd.meta, exposure)) for ccd in ccds]
     else:
         integer = _imcombine.is_short([ccd.data for ccd in ccds])
         if samples is None:
@@ -411,7 +398,4 @@ def combine(
             data[lines], empty[lines] = _imcombined(block, scales, method=method, reject=reject, nlow=nlow, nhigh=nhigh,
                                                     nkeep=nkeep, lsigma=lsigma, hsigma=hsigma)
     data[empty] = blank
-    return CCDData(
-        data, unit=first.unit, meta=_output_header(ccds, scales),
-        wcs=first.wcs.deepcopy() if first.wcs is not None else None, mask=empty if empty.any() else None,
-    )
+    return ccd_like(first, data, meta=_output_header(ccds, scales), mask=empty if empty.any() else None)

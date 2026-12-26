@@ -32,6 +32,7 @@ from myraflib import (
     _arith, _astrometry, _calibration, _detection, _geometry, _header, _imcombine, _photometry, _plotting, _storage,
     _timing,
 )
+from myraflib._ccd import ccd_like
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
 from myraflib.utils import Checker, Fixer
 
@@ -407,12 +408,14 @@ class Fits:
         new = _header.hedit(old, keys, values, comments, delete, value_is_key, _storage.STORAGE_KEYWORDS)
         edited = {key for key in set(old) | set(new)
                   if (key in old) != (key in new) or (key in new and new[key] != old[key])}
-        wcs = ccd.wcs
+        changed: dict[str, Any] = {"unit": _storage._unit_from_header(new), "meta": new}
         if any(_storage.is_wcs_keyword(key) for key in edited):
-            wcs = _storage._wcs_from_header(new)
-        result = CCDData(ccd.data.copy(), unit=_storage._unit_from_header(new), meta=new, wcs=wcs,
-                         mask=None if ccd.mask is None else ccd.mask.copy(),
-                         uncertainty=None if ccd.uncertainty is None else ccd.uncertainty.copy())
+            changed["wcs"] = _storage._wcs_from_header(new)
+        if ccd.mask is not None:
+            changed["mask"] = ccd.mask.copy()
+        if ccd.uncertainty is not None:  # a copy, in the unit of the new header
+            changed["uncertainty"] = type(ccd.uncertainty)(ccd.uncertainty.array)
+        result = ccd_like(ccd, ccd.data.copy(), **changed)
         return self._derived(result, "hedit", {"keys": keys, "values": values, "comments": comments,
                                                "delete": delete, "value_is_key": value_is_key})
 

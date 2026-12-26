@@ -10,23 +10,14 @@ from __future__ import annotations
 import numpy as np
 import numpy.typing as npt
 from astropy import units as u
-from astropy.nddata import CCDData, StdDevUncertainty
+from astropy.nddata import CCDData
 
-from myraflib.utils import Checker
+from myraflib._ccd import ccd_like, std_of
 from myraflib.errors import OperatorError, UnitMismatchError
+from myraflib.utils import Checker
 
 type Operand = float | int | npt.NDArray[np.generic] | u.Quantity | CCDData
 FloatArray = npt.NDArray[np.float32]
-
-
-def _std(ccd: CCDData) -> FloatArray | None:
-    """Return the uncertainty of ``ccd`` as a float32 standard-deviation array, or None."""
-    if ccd.uncertainty is None:
-        return None
-    unc = ccd.uncertainty
-    if not isinstance(unc, StdDevUncertainty):
-        unc = unc.represent_as(StdDevUncertainty)
-    return np.asarray(unc.array, dtype=np.float32)
 
 
 def _split(operand: Operand, shape: tuple[int, ...], unit: u.UnitBase) -> tuple[
@@ -34,7 +25,7 @@ def _split(operand: Operand, shape: tuple[int, ...], unit: u.UnitBase) -> tuple[
     """Return the data, std, mask and unit of an operand; a plain number or array gets ``unit``."""
     if isinstance(operand, CCDData):
         Checker.shape(shape, operand.shape)
-        return np.asarray(operand.data, dtype=np.float32), _std(operand), operand.mask, operand.unit
+        return np.asarray(operand.data, dtype=np.float32), std_of(operand), operand.mask, operand.unit
     if isinstance(operand, u.Quantity):
         # In ``unit`` where it can be (cm for an image in m, percent as a plain number), else in its own.
         quantity = operand.to(unit) if operand.unit.is_equivalent(unit) else operand
@@ -97,11 +88,4 @@ def imarith(ccd: CCDData, other: Operand, operator: str, reverse: bool = False) 
         mask = None
     else:
         mask = np.zeros(ccd.shape, bool) | (False if mask_a is None else mask_a) | (False if mask_b is None else mask_b)
-    return CCDData(
-        result,
-        unit=unit,
-        meta=ccd.meta.copy() if ccd.meta else None,
-        wcs=ccd.wcs.deepcopy() if ccd.wcs is not None else None,
-        mask=mask,
-        uncertainty=StdDevUncertainty(std) if std is not None else None,
-    )
+    return ccd_like(ccd, result, std, unit=unit, mask=mask)

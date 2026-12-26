@@ -30,7 +30,7 @@ from astropy.io import fits
 from astropy.table import QTable
 from astropy.time import Time
 
-from myraflib import _astrometry
+from myraflib import _astrometry, _header
 from myraflib.errors import CoordinateError, HeaderKeyError
 from myraflib.utils import Checker
 
@@ -134,8 +134,8 @@ def exposure_seconds(header: fits.Header, exposure: float | str | None = "EXPTIM
     """Return the exposure in seconds: ``exposure`` itself, or the header keyword it names (``None`` if missing)."""
     if isinstance(exposure, str):
         try:
-            return float(header[exposure])
-        except (KeyError, ValueError, TypeError):
+            return _header.number(header, exposure)
+        except HeaderKeyError:
             logger.warning("no exposure in %r: using the start time", exposure)
             return None
     return None if exposure is None else float(exposure)

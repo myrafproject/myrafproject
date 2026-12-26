@@ -248,6 +248,18 @@ def copied(header: Mapping[str, Any] | None) -> fits.Header:
     return fits.Header(header).copy() if header else fits.Header()
 
 
+def number(header: Mapping[str, Any] | None, key: str, name: str = "") -> float:
+    """Return the number in the header keyword ``key``.
+
+    :class:`HeaderKeyError` when there is none; it starts with ``name``, the option that the keyword was given for.
+    """
+    try:
+        return float(header[key])  # type: ignore[index]
+    except (KeyError, TypeError, ValueError) as exc:
+        option = f"{name}: " if name else ""
+        raise HeaderKeyError(f"{option}header keyword {key!r} is missing or not a number") from exc
+
+
 def hedit(
     header: fits.Header,
     keys: str | Sequence[str],
