@@ -11,7 +11,7 @@ Cleans (Cosmic) the FITS files.
 
     **usage**
 
-        im clean [-h] [--sigclip SIGCLIP] [--sigfrac SIGFRAC] [--objlim OBJLIM] [--gain GAIN] [--readnoise READNOISE] [--satlevel SATLEVEL] [--niter NITER] [--sepmed] [--cleantype CLEANTYPE] [--fsmode FSMODE] [--psfmodel PSFMODEL] [--psffwhm PSFFWHM] [--psfsize PSFSIZE] [--psfbeta PSFBETA] [--gain-apply] file output
+        im clean [-h] [--sigclip SIGCLIP] [--sigfrac SIGFRAC] [--objlim OBJLIM] [--gain GAIN] [--readnoise READNOISE] [--satlevel SATLEVEL] [--niter NITER] [--sepmed | --no-sepmed] [--cleantype CLEANTYPE] [--fsmode FSMODE] [--psfmodel PSFMODEL] [--psffwhm PSFFWHM] [--psfsize PSFSIZE] [--psfbeta PSFBETA] [--gain_apply | --no-gain_apply] file output
 
 
     **positional arguments**
@@ -40,7 +40,7 @@ Cleans (Cosmic) the FITS files.
 
         ``--niter`` NITER         Number of iterations of the LA Cosmic algorithm to perform.
 
-        ``--sepmed``              Use the separable median filter instead of the full median filter. The separable median is not identical to the full median filter, but they are approximately the same, the separable median filter is significantly faster, and still detects cosmic rays well. Note, this is a performance feature, and not part of the original L.A. Cosmic.
+        ``--sepmed``, ``--no-sepmed``              Use the separable median filter instead of the full median filter. The separable median is not identical to the full median filter, but they are approximately the same, the separable median filter is significantly faster, and still detects cosmic rays well. Note, this is a performance feature, and not part of the original L.A. Cosmic. This is the default.
 
         ``--cleantype`` CLEANTYPE Set which clean algorithm is used. "median": An unmasked 5x5 median filter. "medmask": A masked 5x5 median filter. "meanmask": A masked 5x5 mean filter. "idw": A masked 5x5 inverse distance weighted interpolation.
 
@@ -54,7 +54,7 @@ Cleans (Cosmic) the FITS files.
 
         ``--psfbeta`` PSFBETA     Moffat beta parameter. Only used if fsmode=="convolve" and psfmodel=="moffat"
 
-        ``--gain-apply``          If True, return gain-corrected data, with correct units, otherwise do not gain-correct the data.
+        ``--gain_apply``, ``--no-gain_apply``  Return gain-corrected data, in electrons. This is the default.
 
 
 
