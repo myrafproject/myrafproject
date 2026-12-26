@@ -133,7 +133,7 @@ def imalign(files, other, output, max_control_points, min_area):
         reference = Fits.from_path(other)
     else:
         try:
-            reference = other
+            reference = int(other)
         except ValueError:
             raise ValueError("Other must be either a path or a number")
 

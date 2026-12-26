@@ -17,7 +17,7 @@ Aligns the FITS fies.
 
         ``file``        A file path or pattern (e.g., "\*.fits")
 
-        ``other``                 Fits or index of the reference
+        ``other``                 Fits or index of the reference (0 is the first image)
 
         ``output``    Output directory
 
@@ -36,4 +36,4 @@ ________
 
 .. code-block:: bash
 
-    im align /PATH/TO/FILES*.fits 0
+    im align /PATH/TO/FILES*.fits 0 /PATH/TO/DIRECTORY

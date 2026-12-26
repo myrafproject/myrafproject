@@ -5,7 +5,7 @@ usage: im align [-h] [--max-control-points MAX_CONTROL_POINTS] [--min-area MIN_A
 
 ## Positional Arguments:
   - **file**                  A file path or pattern (e.g., "*.fits")  
-  - **other**                 FITS file or index of the reference  
+  - **other**                 FITS file or index of the reference (0 is the first image)  
   - **output**                Output directory  
 
 ## Options:
