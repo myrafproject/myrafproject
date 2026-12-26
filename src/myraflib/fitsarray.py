@@ -1781,6 +1781,7 @@ class FitsArray(DataArray):
             and the highest value of each pixel, and needs at least 3 images
         weights: float or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
+            The median does not use them, which gives a warning
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -1829,6 +1830,8 @@ class FitsArray(DataArray):
 
         exposure: Callable[[List[float]], Any]
         if "median".startswith(method.lower()):
+            if len(set(weights)) > 1:
+                self.logger.warning("The median does not use weights. Use the method average or sum for them")
             combined, exposure = combiner.median_combine().data, np.mean
         elif "sum".startswith(method.lower()):
             exposure = partial(np.dot, weights)
@@ -1921,6 +1924,7 @@ class FitsArray(DataArray):
             and the highest value of each pixel, and needs at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
+            The median does not use them, which gives a warning
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -1959,6 +1963,7 @@ class FitsArray(DataArray):
             and the highest value of each pixel, and needs at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
+            The median does not use them, which gives a warning
         output: str, optional
             New path to save the files.
         override : bool, default=False
