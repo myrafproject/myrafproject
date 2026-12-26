@@ -18,7 +18,6 @@ from astropy.nddata import CCDData, block_reduce
 from astropy.stats import sigma_clipped_stats
 from astropy.visualization import ZScaleInterval
 from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
 from astroquery.astrometry_net import AstrometryNet
 from astroquery.simbad import Simbad
 from ccdproc import cosmicray_lacosmic, subtract_bias, subtract_dark, flat_correct
@@ -32,6 +31,7 @@ from sep import extract as sep_extract, Background, sum_circle
 from typing_extensions import Self
 
 from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
+from .headers import replace_wcs, to_save, transform_wcs
 from .models import Data, NUMERICS
 from .utils import Fixer, Check
 
@@ -261,6 +261,9 @@ class Fits(Data):
         if not cls.high_precision:
             data_type = Fixer.smallest_data_type(data)
             data = data.astype(data_type)
+
+        if header is not None:
+            header = to_save(header)
 
         fts.writeto(new_output, data, header=header, output_verify="silentfix")
         fits = cls.from_path(new_output)
@@ -965,9 +968,8 @@ class Fits(Data):
         try:
             data = self.data()
             reference_data = reference.data()
-            w = WCS(self.pure_header())
 
-            t, (source_list, target_list) = astroalign.find_transform(
+            t, _ = astroalign.find_transform(
                 source=data,
                 target=reference_data,
                 max_control_points=max_control_points,
@@ -978,26 +980,9 @@ class Fits(Data):
                 t, data, reference_data, 0, False
             )
 
-            try:
-
-                xs = source_list[:, 0]
-                ys = source_list[:, 1]
-
-                new_xs = target_list[:, 0]
-                new_ys = target_list[:, 1]
-
-                skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-                w = fit_wcs_from_points([new_xs, new_ys], skys)
-            except Unsolvable:
-                self.logger.info("No WCS found in header")
-            except AttributeError as e:
-                self.logger.info(e)
-
-            temp_header = Header()
-            # temp_header.extend(self.pure_header(), unique=True, update=True)
-            temp_header.extend(w.to_header(), unique=True, update=True)
+            header = transform_wcs(self.pure_header(), t.params[:2, :2], t.params[:2, 2])
             return self.__class__.from_data_header(
-                registered_image, header=temp_header,
+                registered_image, header=header,
                 output=output, override=override
             )
         except Exception as e:
@@ -1100,10 +1085,60 @@ class Fits(Data):
             ast = AstrometryNet()
             ast.api_key = api_key
             wcs_header = ast.solve_from_image(abs(self), force_image_upload=force_image_upload)
-            return self.__class__.from_data_header(self.data(), header=wcs_header, output=output, override=override)
+            header = replace_wcs(self.pure_header(), wcs_header)
+            return self.__class__.from_data_header(self.data(), header=header, output=output, override=override)
         except Exception as error:
             self.logger.error(error)
             raise Unsolvable("Cannot solve")
+
+    def solve_from(self, solved: Self, output: Optional[str] = None,
+                   max_control_points: int = 50, min_area: int = 5,
+                   override: bool = False) -> Self:
+        """
+        Solves the field with a solved image of the same field.
+
+        The stars of the two images are matched, and the WCS of `solved` is moved to where
+        they are on this image.
+
+        Parameters
+        ----------
+        solved: Fits
+            An image with a WCS.
+        output: str, optional
+            New path to save the file.
+        max_control_points: int, default=50
+            The maximum number of control point-sources to find the transformation.
+        min_area: int, default=5
+            Minimum number of connected pixels to be considered a source.
+        override: bool, default=False
+            If True will overwrite the new_path if a file is already exists.
+
+        Returns
+        -------
+        Fits
+            `Fits` object of field solved image.
+
+        Raises
+        ------
+        Unsolvable
+            when `solved` has no WCS, or not the same stars
+        """
+        self.logger.info("Solving field with another image")
+
+        solution = solved.pure_header()
+        if not WCS(solution).has_celestial:
+            raise Unsolvable(f"{solved.file.name} has no WCS")
+
+        try:
+            t, _ = astroalign.find_transform(
+                source=solved.data(), target=self.data(), max_control_points=max_control_points, min_area=min_area
+            )
+        except Exception as error:
+            self.logger.error(error)
+            raise Unsolvable(f"The stars of {self.file.name} are not found on {solved.file.name}") from error
+
+        header = replace_wcs(self.pure_header(), transform_wcs(solution, t.params[:2, :2], t.params[:2, 2]))
+        return self.__class__.from_data_header(self.data(), header=header, output=output, override=override)
 
     def zero_correction(self, master_zero: Self, output: Optional[str] = None,
                         override: bool = False, force: bool = False) -> Self:
@@ -1698,24 +1733,8 @@ class Fits(Data):
         elif y > 0:
             shifted_data[0:y, :] = set_value
 
-        w = WCS(self.pure_header())
-
-        try:
-            highest = min(self.data().shape)
-            xs = np.random.randint(0, highest, 20)
-            ys = np.random.randint(0, highest, 20)
-
-            skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-            w = fit_wcs_from_points([xs + x, ys + y], skys)
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.from_data_header(shifted_data, header=temp_header,
+        header = transform_wcs(self.pure_header(), offset=(x, y))
+        return self.from_data_header(shifted_data, header=header,
                                      output=output, override=override)
 
     def rotate(self, angle: Union[float, int],
@@ -1743,36 +1762,12 @@ class Fits(Data):
         angle_degree = math.degrees(angle)
         data = ndimage.rotate(self.data(), angle_degree, reshape=False, cval=set_value)
 
-        w = WCS(self.pure_header())
-        try:
-            # cd_matrix = w.wcs.cd
-            shape = self.data().shape
-            highest = min(self.data().shape)
-            xs = np.random.randint(0, highest, 20)
-            ys = np.random.randint(0, highest, 20)
-
-            skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-
-            center = np.array(shape) / 2.0
-            rotation_matrix = np.array([[np.cos(-angle), -np.sin(-angle)],
-                                        [np.sin(-angle), np.cos(-angle)]])
-            translated_coords = np.array([xs, ys]) - center[:, np.newaxis]
-            new_coords = np.dot(rotation_matrix, translated_coords) + center[:, np.newaxis]
-            new_coords = np.round(new_coords).astype(int)
-            new_coords[0] = np.clip(new_coords[0], 0, data.shape[0] - 1)
-            new_coords[1] = np.clip(new_coords[1], 0, data.shape[1] - 1)
-
-            w = fit_wcs_from_points([new_coords[0], new_coords[1]], skys)
-
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.__class__.from_data_header(data, header=temp_header, output=output, override=override)
+        # ndimage turns the image around the centre of its middle pixel
+        cos, sin = math.cos(angle), math.sin(angle)
+        matrix = np.array([[cos, sin], [-sin, cos]])
+        centre = (np.array(data.shape[::-1]) - 1) / 2
+        header = transform_wcs(self.pure_header(), matrix, centre - matrix @ centre)
+        return self.__class__.from_data_header(data, header=header, output=output, override=override)
 
     def crop(self, x: int, y: int, width: int, height: int,
              output: Optional[str] = None, override: bool = False) -> Self:
@@ -1808,22 +1803,11 @@ class Fits(Data):
 
         data = self.data()[y:y + height, x:x + width]
 
-        w = WCS(self.pure_header())
-
         if data.size == 0:
             raise IndexError("Out of boundaries")
 
-        try:
-            w = w[y:y + height, x:x + width]
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.__class__.from_data_header(data, header=temp_header, output=output, override=override)
+        header = transform_wcs(self.pure_header(), offset=(-x, -y))
+        return self.__class__.from_data_header(data, header=header, output=output, override=override)
 
     def bin(self, binning_factor: Union[int, List[int]], func: Callable[[Any], float] = np.mean,
             output: Optional[str] = None, override: bool = False) -> Self:
@@ -1862,32 +1846,13 @@ class Fits(Data):
             binning_factor_to_use = binning_factor
         try:
             binned_data = block_reduce(self.data(), tuple(binning_factor_to_use)[::-1], func=func)
-            w = WCS(self.pure_header())
         except ValueError:
             raise ValueError("Big value")
 
-        try:
-            highest = min(self.data().shape)
-            xs = np.random.randint(0, highest, 20)
-            ys = np.random.randint(0, highest, 20)
-
-            skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-
-            new_coords = [
-                xs // binning_factor_to_use[0],
-                ys // binning_factor_to_use[1]
-            ]
-
-            w = fit_wcs_from_points([new_coords[0], new_coords[1]], skys)
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.__class__.from_data_header(binned_data, header=temp_header, output=output, override=override)
+        # A new pixel is at the mean of the ones it is made of
+        scale = 1 / np.array(binning_factor_to_use)
+        header = transform_wcs(self.pure_header(), np.diag(scale), (scale - 1) / 2)
+        return self.__class__.from_data_header(binned_data, header=header, output=output, override=override)
 
     def pixels_to_skys(self, xs: Union[List[Union[int, float]], int, float],
                        ys: Union[List[Union[int, float]], int, float]) -> pd.DataFrame:
