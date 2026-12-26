@@ -68,7 +68,7 @@ from myrafgui.messages import error_text
 from myrafgui.picking import REACH, Overlay, Picker
 from myrafgui.room import LINES, SMALLEST, Room
 from myrafgui.ui.ui_viewer import Ui_Viewer
-from myraflib import _sky, temp
+from myraflib import _sky, _storage, temp
 from myraflib.config import config
 from myraflib.fits import Fits
 from myraflib.fitsarray import file_stem
@@ -122,7 +122,7 @@ def load_frame(path: Path) -> Frame:
 def celestial_wcs(header: fits.Header) -> WCS | None:
     """Return the header's WCS, or ``None`` when no RA and Dec come from it: no WCS, a broken one, a solar image."""
     try:
-        wcs = WCS(header, naxis=2)
+        wcs = WCS(_storage.two_axes(header), naxis=2)
         _sky.system(wcs)
     except Exception:
         return None

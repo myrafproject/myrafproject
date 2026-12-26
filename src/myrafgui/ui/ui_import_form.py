@@ -163,6 +163,32 @@ class Ui_ImportForm(object):
 
         self.cubeLayout.setWidget(1, QFormLayout.ItemRole.FieldRole, self.hdu)
 
+        self.cubeStartLabel = QLabel(self.cubePage)
+        self.cubeStartLabel.setObjectName(u"cubeStartLabel")
+
+        self.cubeLayout.setWidget(2, QFormLayout.ItemRole.LabelRole, self.cubeStartLabel)
+
+        self.cubeStart = QLineEdit(self.cubePage)
+        self.cubeStart.setObjectName(u"cubeStart")
+
+        self.cubeLayout.setWidget(2, QFormLayout.ItemRole.FieldRole, self.cubeStart)
+
+        self.cubeStepLabel = QLabel(self.cubePage)
+        self.cubeStepLabel.setObjectName(u"cubeStepLabel")
+
+        self.cubeLayout.setWidget(3, QFormLayout.ItemRole.LabelRole, self.cubeStepLabel)
+
+        self.cubeStep = QLineEdit(self.cubePage)
+        self.cubeStep.setObjectName(u"cubeStep")
+
+        self.cubeLayout.setWidget(3, QFormLayout.ItemRole.FieldRole, self.cubeStep)
+
+        self.cubeNote = QLabel(self.cubePage)
+        self.cubeNote.setObjectName(u"cubeNote")
+        self.cubeNote.setWordWrap(True)
+
+        self.cubeLayout.setWidget(4, QFormLayout.ItemRole.FieldRole, self.cubeNote)
+
         self.pages.addWidget(self.cubePage)
 
         self.importLayout.addWidget(self.pages)
@@ -173,6 +199,8 @@ class Ui_ImportForm(object):
         self.startLabel.setBuddy(self.start)
         self.cubeLabel.setBuddy(self.cube)
         self.hduLabel.setBuddy(self.hdu)
+        self.cubeStartLabel.setBuddy(self.cubeStart)
+        self.cubeStepLabel.setBuddy(self.cubeStep)
 #endif // QT_CONFIG(shortcut)
 
         self.retranslateUi(ImportForm)
@@ -219,7 +247,7 @@ class Ui_ImportForm(object):
         self.videoNote.setText("")
         self.cubeLabel.setText(QCoreApplication.translate("ImportForm", u"Cube", None))
 #if QT_CONFIG(tooltip)
-        self.cube.setToolTip(QCoreApplication.translate("ImportForm", u"Each plane makes one FITS image, with the cube's header", None))
+        self.cube.setToolTip(QCoreApplication.translate("ImportForm", u"Each plane makes one FITS image, with the cube's header and its own time", None))
 #endif // QT_CONFIG(tooltip)
         self.cubeButton.setText(QCoreApplication.translate("ImportForm", u"Browse\u2026", None))
 #if QT_CONFIG(tooltip)
@@ -229,6 +257,17 @@ class Ui_ImportForm(object):
 #if QT_CONFIG(tooltip)
         self.hdu.setToolTip(QCoreApplication.translate("ImportForm", u"The 3-D images in the file", None))
 #endif // QT_CONFIG(tooltip)
+        self.cubeStartLabel.setText(QCoreApplication.translate("ImportForm", u"Starts at", None))
+#if QT_CONFIG(tooltip)
+        self.cubeStart.setToolTip(QCoreApplication.translate("ImportForm", u"Time of the first plane (UTC), a date or a JD. Empty: the one shown in grey", None))
+#endif // QT_CONFIG(tooltip)
+        self.cubeStart.setPlaceholderText(QCoreApplication.translate("ImportForm", u"as the cube says", None))
+        self.cubeStepLabel.setText(QCoreApplication.translate("ImportForm", u"Step (s)", None))
+#if QT_CONFIG(tooltip)
+        self.cubeStep.setToolTip(QCoreApplication.translate("ImportForm", u"Seconds from one plane to the next. Empty: the ones shown in grey", None))
+#endif // QT_CONFIG(tooltip)
+        self.cubeStep.setPlaceholderText(QCoreApplication.translate("ImportForm", u"as the cube says", None))
+        self.cubeNote.setText("")
         pass
     # retranslateUi
 

@@ -8,8 +8,8 @@ Video timing: the start is the creation date stored in the file (MP4 and
 QuickTime ``mvhd``), else the file's modification time, else JD 0; frame N is
 at start + N / frame rate, or at start + N days when the frame rate is unknown.
 
-Cube planes keep the cube's header without its third axis, and a history
-entry naming the plane.
+Cube planes have the cube's header with their own time and place on the third
+axis (see ``_planes``), and a history entry naming the plane.
 """
 
 from __future__ import annotations
@@ -29,14 +29,12 @@ from astropy import units as u
 from astropy.io import fits
 from astropy.time import Time
 
-from myraflib import _header, _storage
+from myraflib import _header, _planes, _storage
 from myraflib.errors import FileFormatError
 
 logger = logging.getLogger(__name__)
 
 _MP4_EPOCH = datetime(1904, 1, 1, tzinfo=UTC)  # MP4/QuickTime times count seconds from here
-_THIRD_AXIS = ("NAXIS3", "CTYPE3", "CUNIT3", "CRPIX3", "CRVAL3", "CDELT3", "CROTA3", "CD3_3", "PC3_3",
-               "CD1_3", "CD2_3", "CD3_1", "CD3_2", "PC1_3", "PC2_3", "PC3_1", "PC3_2")
 
 
 # ----- video -------------------------------------------------------------------------------
@@ -219,35 +217,51 @@ def _cube_hdu(hdul: fits.HDUList, hdu: int | str | None) -> int:
     raise FileFormatError(f"{hdul.filename()}: the file has no 3-D image (cube)")
 
 
-def plane_header(cube_header: fits.Header, path: Path, plane: int) -> fits.Header:
-    """Return the header of one cube plane: the cube's, without its third axis, with a history entry."""
-    header = cube_header.copy()
-    for keyword in _THIRD_AXIS:
-        header.remove(keyword, ignore_missing=True, remove_all=True)
-    for keyword in list(header):
-        if keyword.startswith(("PV3_", "PS3_")):
-            header.remove(keyword, ignore_missing=True, remove_all=True)
-    if header.get("WCSAXES") == 3:
-        header["WCSAXES"] = 2
-    _header.add_entry(header, _header.make_entry("from_cube", {"path": str(path.resolve()), "plane": plane}))
+def _cube_header(hdul: fits.HDUList, item: Any) -> fits.Header:
+    """Return the header of a cube, with what it takes over from the primary header, without what describes the file."""
+    header = item.header.copy()
+    header.extend(_storage.inherited(header, hdul[0].header if item is not hdul[0] else None).cards)
+    for keyword in _storage.STORAGE_KEYWORDS:
+        if keyword not in ("NAXIS1", "NAXIS2"):  # the size is needed to find the middle of the cube
+            header.remove(keyword, ignore_missing=True)
     return header
 
 
-def cube_planes(path: Path, hdu: int | str | None = None) -> Iterator[tuple[npt.NDArray[Any], fits.Header]]:
-    """Yield ``(pixels, header)`` for each plane of a FITS cube, in order (read one at a time where possible)."""
+def cube_planes(path: Path, hdu: int | str | None = None, step: float | None = None, start: Time | None = None,
+                start_time: Any = None) -> Iterator[tuple[npt.NDArray[Any], fits.Header]]:
+    """Yield ``(pixels, header)`` for each plane of a FITS cube, in order (read one at a time where possible).
+
+    ``step`` and ``start`` are the seconds between planes and the start of the first (see
+    ``_planes.Planes``); ``start_time`` is the start as the user gave it, for the history.
+    """
     if not path.is_file():
         raise FileNotFoundError(f"{path} does not exist")
     with _storage.opened(path, whole=True) as hdul:
         item = hdul[_cube_hdu(hdul, hdu)]
         if item.header.get("NAXIS") != 3:
             raise FileFormatError(f"{path}: HDU {hdu!r} is not a 3-D image (cube)")
-        header = item.header.copy()
-        for keyword in _storage.STORAGE_KEYWORDS:
-            header.remove(keyword, ignore_missing=True)
+        planes = _planes.Planes(_cube_header(hdul, item), int(item.header["NAXIS3"]), step, start, hdul)
         data = _storage.read_pixels(path, item)
+    if planes.starts is not None and planes.source:
+        logger.info("%s: %s (%s)", path.name, planes, planes.source)
+    for note in planes.notes:
+        logger.warning("%s: %s", path.name, note)
+    given = {key: value for key, value in (("step", step), ("start_time", start_time)) if value is not None}
     for plane in range(data.shape[0]):  # after the end of the reading, so that a damaged file gives no planes at all
         pixels = np.array(data[plane])  # a copy, so that nothing holds the file in the end
-        yield pixels.astype(pixels.dtype.newbyteorder("="), copy=False), plane_header(header, path, plane)
+        header = planes.header(plane)
+        for keyword in ("NAXIS1", "NAXIS2"):
+            header.remove(keyword, ignore_missing=True)
+        entry = {"path": str(path.resolve()), "plane": plane} | given
+        _header.add_entry(header, _header.make_entry("from_cube", entry))
+        yield pixels.astype(pixels.dtype.newbyteorder("="), copy=False), header
+
+
+def planes_of(path: Path, hdu: int | str | None = None) -> _planes.Planes:
+    """Return what the header of a cube says about its planes."""
+    with _storage.opened(path, lazy_load_hdus=True) as hdul:
+        item = hdul[_cube_hdu(hdul, hdu)]
+        return _planes.Planes(_cube_header(hdul, item), int(item.header["NAXIS3"]), hdul=hdul)
 
 
 def cube_info(path: Path, hdu: int | str | None = None) -> tuple[int, int, int]:

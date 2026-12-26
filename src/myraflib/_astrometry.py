@@ -346,7 +346,9 @@ def _with_wcs(ccd: CCDData, wcs_header: fits.Header) -> CCDData:
         raise SolveError("astrometry.net returned a header without a usable WCS")
     wcs.pixel_shape = (ccd.shape[1], ccd.shape[0])
     meta = fits.Header(ccd.meta) if ccd.meta else fits.Header()
+    further = _storage.further_axes(meta)  # the wavelength of a plane of a cube is not on the sky
     for keyword in [key for key in meta if _storage._WCS_KEYWORD.match(key) or _storage._DSS_KEYWORD.match(key)]:
         meta.remove(keyword, ignore_missing=True, remove_all=True)
+    meta.update(further)
     return CCDData(np.asarray(ccd.data), unit=ccd.unit, meta=meta, wcs=wcs, mask=ccd.mask,
                    uncertainty=ccd.uncertainty)

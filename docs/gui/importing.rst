@@ -54,7 +54,9 @@ have:
 - *a video*: each frame makes one image, with its own time in the header. *Starts at* is the time of the first frame, in
   UTC. If it is empty, MYRaf takes the time it shows there in grey: the date in the video or, without one, when the file was
   last changed.
-- *a FITS cube*: each plane makes one image, with the header of the cube.
+- *a FITS cube*: each plane makes one image, with the header of the cube and its own time or wavelength. MYRaf shows in grey
+  what the cube says about it. If the times are not in the cube, or are wrong, give the time of the first plane in
+  *Starts at*, and the seconds from one plane to the next in *Step (s)*. :ref:`cube-planes` has the details.
 
 *Save to* is the folder for the new files, and is always needed. They appear in the list as a new group.
 

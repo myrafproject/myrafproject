@@ -20,11 +20,12 @@ from typing import Any
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import style
-from myrafgui.forms.base import KEPT, BaseForm
+from myrafgui.forms.base import KEPT, BaseForm, read_number
 from myrafgui.jobs import Job
 from myrafgui.ui.ui_import_form import Ui_ImportForm
 from myrafgui.widgets import align_labels
 from myraflib import _readers
+from myraflib._planes import Planes
 from myraflib.fitsarray import FitsArray, frame_names, picture_names
 from myraflib.temp import size_text
 from myraflib.utils import Fixer
@@ -52,6 +53,7 @@ class Found:
     note: str = ""
     start: str = ""
     cubes: list[_readers.Cube] = field(default_factory=list)
+    planes: list[Planes] = field(default_factory=list)  # of each cube: their times, or wavelengths
 
 
 def look_into_video(path: Path) -> Found:
@@ -68,7 +70,7 @@ def look_into_cube(path: Path) -> Found:
     cubes = _readers.cubes(path)
     if not cubes:
         raise ValueError("it has no 3-D image")
-    return Found(path, cubes=cubes)
+    return Found(path, cubes=cubes, planes=[_readers.planes_of(path, cube.hdu) for cube in cubes])
 
 
 class ImportForm(BaseForm):
@@ -84,6 +86,7 @@ class ImportForm(BaseForm):
         self.ui.formLayout.setStretchFactor(self.ui.body, 1)  # the list takes the window's free height
         self.ui.folder.setPlaceholderText("A folder for the FITS files")
         style.set_role(ui.videoNote, "dim")
+        style.set_role(ui.cubeNote, "dim")
         align_labels(ui.kindLayout, ui.videoLayout, ui.cubeLayout)
         self.found: dict[int, Found] = {}  # what the video and the cube hold, once looked into
         self.unread: set[int] = set()  # those with a new path, not looked into yet
@@ -93,7 +96,9 @@ class ImportForm(BaseForm):
         ui.kind.currentIndexChanged.connect(self._show_page)
         for kind, line in self.lines.items():
             line.textChanged.connect(lambda text, kind=kind: self._path_changed(kind))
-        ui.hdu.currentIndexChanged.connect(lambda row: self.update_summary())
+        ui.hdu.currentIndexChanged.connect(lambda row: self._show_cube())
+        for line in (ui.cubeStart, ui.cubeStep):
+            line.textChanged.connect(lambda text: self._show_cube())
         ui.addButton.clicked.connect(lambda checked=False: self.choose())
         ui.videoButton.clicked.connect(lambda checked=False: self.choose())
         ui.cubeButton.clicked.connect(lambda checked=False: self.choose())
@@ -191,6 +196,19 @@ class ImportForm(BaseForm):
                                     for cube in (found.cubes if found is not None else [])])
         self.update_summary()
 
+    def _show_cube(self) -> None:
+        """Show what the header says about the planes of the cube chosen, and what it lacks unless that is given."""
+        ui, found, row = self.form, self.found.get(CUBE), self.form.hdu.currentIndex()
+        planes = found.planes[row] if found is not None and 0 <= row < len(found.planes) else None
+        begin, step = ("", None) if planes is None else (planes.begin, planes.step)
+        nothing = "as the cube says" if planes is None else "not in the cube"
+        ui.cubeStart.setPlaceholderText(begin or nothing)
+        ui.cubeStep.setPlaceholderText(nothing if step is None else f"{step:.6g}")
+        given = ui.cubeStart.text().strip() or ui.cubeStep.text().strip()
+        said = [] if planes is None else [str(planes), *([] if given else planes.notes)]
+        ui.cubeNote.setText("\n".join(line for line in said if line))
+        self.update_summary()
+
     def _cube(self) -> _readers.Cube | None:
         found, row = self.found.get(CUBE), self.form.hdu.currentIndex()
         return found.cubes[row] if found is not None and 0 <= row < len(found.cubes) else None
@@ -238,7 +256,11 @@ class ImportForm(BaseForm):
             return lambda **options: FitsArray.from_video(path, start, **options), path.name
         cube = self._cube()
         assert cube is not None  # Run is disabled without one
-        return lambda **options: FitsArray.from_cube(path, cube.hdu, **options), path.name
+        text = self.form.cubeStart.text().strip()
+        start = _readers.parse_start(Fixer.text_value(text)) if text else None
+        text = self.form.cubeStep.text().strip()
+        step = read_number(text, "Step") if text else None
+        return lambda **options: FitsArray.from_cube(path, cube.hdu, step, start, **options), path.name
 
     def run(self) -> Job | None:
         """Make the FITS files, as a job; return it, or ``None`` when refused."""

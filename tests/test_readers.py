@@ -175,7 +175,7 @@ def test_from_cube(cube: Path) -> None:
     assert len(planes) == 4 and planes._names[3].file == "stack_00003.fits"
     np.testing.assert_array_equal(planes[2].data(), np.arange(120, dtype=np.int16).reshape(4, 5, 6)[2])
     header = planes[2].pure_header()
-    assert header["OBJECT"] == "cube" and "NAXIS3" not in header and "CTYPE3" not in header
+    assert header["OBJECT"] == "cube" and "NAXIS3" not in header and header["CTYPE3"] == "FREQ"
     assert planes[2].history()[0].startswith("from_cube(path=") and "plane=2" in planes[2].history()[0]
     sky = planes[0].pixels_to_skys([2.0], [2.0])["sky"][0]
     assert sky.ra.deg == pytest.approx(10.0) and sky.dec.deg == pytest.approx(20.0)

@@ -769,7 +769,8 @@ def test_from_image(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     assert code == 1 and "no file matches" in err
 
 
-def test_from_video_and_cube(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+def test_from_video_and_cube(capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture,
+                             tmp_path: Path) -> None:
     import cv2
 
     video = tmp_path / "night.avi"
@@ -786,6 +787,12 @@ def test_from_video_and_cube(capsys: pytest.CaptureFixture[str], tmp_path: Path)
     code, _, err = run(capsys, "from-cube", str(cube), "--hdu", "0", "-o", str(tmp_path / "c"))
     assert code == 0 and "wrote 2 plane(s)" in err
     assert fits.getdata(tmp_path / "c" / "stack_00001.fits", memmap=False).shape == (3, 4)
+    assert "all have the same time" in caplog.text
+    caplog.clear()
+    code, _, err = run(capsys, "from-cube", str(cube), "--step", "0.5", "--start-time", "2459000.5", "-o",
+                       str(tmp_path / "t"))
+    assert code == 0 and "wrote 2 plane(s)" in err and not caplog.text
+    assert fits.getheader(tmp_path / "t" / "stack_00001.fits")["DATE-OBS"] == "2020-05-31T00:00:00.500"
 
 
 # ----- settings, observatories, temporary sessions, completion --------------------------

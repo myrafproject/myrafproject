@@ -27,10 +27,15 @@ def register(subparsers: Any) -> None:
     _common.add_output(parser, required=True)
 
     parser = _common.add_command(subparsers, "from-cube", run_from_cube,
-                                 "Split a FITS cube into one image per plane.", covers=("from_cube",))
+                                 "Split a FITS cube into one image per plane, each with its own time or wavelength.",
+                                 covers=("from_cube",))
     parser.add_argument("file", help="the FITS cube")
     _common.add_run(parser)
     parser.add_argument("--hdu", help="the extension holding the cube, a number or a name (default: the first cube)")
+    parser.add_argument("--step", type=float, metavar="SECONDS",
+                        help="the time from one plane to the next (default: what the header says)")
+    parser.add_argument("--start-time", metavar="TIME",
+                        help="the first plane's time, an ISO date or a JD (default: what the header says)")
     _common.add_output(parser, required=True)
 
 
@@ -66,7 +71,9 @@ def run_from_cube(args: argparse.Namespace) -> int:
     from myraflib.utils import Fixer
 
     hdu = None if args.hdu is None else Fixer.text_value(args.hdu)
-    saved = FitsArray.from_cube(args.file, hdu=hdu, progress=_common.progress(args), workers=args.workers,
-                                save_to=args.output_dir, overwrite=args.overwrite)
+    start = None if args.start_time is None else Fixer.text_value(args.start_time)
+    saved = FitsArray.from_cube(args.file, hdu=hdu, step=args.step, start_time=start,
+                                progress=_common.progress(args), workers=args.workers, save_to=args.output_dir,
+                                overwrite=args.overwrite)
     _common.note(args, f"wrote {len(saved)} plane(s) to {args.output_dir}")
     return 0

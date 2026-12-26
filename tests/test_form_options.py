@@ -126,7 +126,7 @@ OTHERS = {
                         "value_is_key": "fromKey"}},
     "Import pictures, video or cube": {
         "from_images": {"paths": "pictures"}, "from_video": {"path": "video", "start_time": "start"},
-        "from_cube": {"path": "cube", "hdu": "hdu"}},
+        "from_cube": {"path": "cube", "hdu": "hdu", "step": "cubeStep", "start_time": "cubeStart"}},
 }
 
 # Options without a field, and why.

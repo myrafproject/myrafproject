@@ -25,7 +25,7 @@ Python 3.14 or newer. The last MYRaf 3, for Python 3.11, can still be installed 
 - Every operation is written to the header's history.
 - Times: JD, HJD, BJD and airmass, and moving the time in a header, in the library and on the command line, too.
 - Masks and uncertainties are kept, compressed files (`.fz`, `.gz`, `.bz2`) are read and written, and a FITS cube can be
-  split into images.
+  split into images, each with its own time, exposure or wavelength.
 - A file with several images, such as one for each CCD, gives all of them: `mosaic.fits[1]`, `mosaic.fits[2]`, named as in
   IRAF. An operation changes only its own image in the file, and copies of the images of one file are one file again.
 - Shift, rotate and bin can give the same pixels as IRAF; they are compared with the output of IRAF 2.18.1.

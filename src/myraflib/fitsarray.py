@@ -222,22 +222,39 @@ class FitsArray:
                                 cancel, save_to, overwrite)
 
     @classmethod
-    def from_cube(cls, path: str | Path, hdu: int | str | None = None, progress: bool | Progress = False,
-                  workers: int | None = None, cancel: CancelEvent | None = None,
-                  save_to: str | Path | None = None, overwrite: bool = False) -> FitsArray:
+    def from_cube(cls, path: str | Path, hdu: int | str | None = None, step: float | None = None,
+                  start_time: Any = None, progress: bool | Progress = False, workers: int | None = None,
+                  cancel: CancelEvent | None = None, save_to: str | Path | None = None,
+                  overwrite: bool = False) -> FitsArray:
         """Return one image for each plane of a FITS cube: the first 3-D image, or the extension ``hdu``.
 
-        Each has the cube's header without the third axis, and an entry in its history that says
-        which plane it is. They are named ``<cube name>_00000.fits`` and so on.
+        Each has the header of the cube, but what belongs to its plane only, and an entry in its
+        history that says which plane it is:
+
+        - ``DATE-OBS`` is the start of the plane. The time from plane to plane is ``step`` (seconds)
+          if given, else that of a time axis (``CTYPE3 = 'TIME'``), else ``TFRAME`` or ``KCT``, which
+          some cameras write. The first plane starts at ``start_time`` (a ``Time``, a date such as
+          ``"2026-12-09T21:30:00"``, or a JD) if given, else when the header says. A warning says so
+          when the header has no times: then all planes have the same.
+        - ``EXPTIME`` is the exposure of the plane if the header has it (``EXPTIME1``, or
+          ``EXPOSURE``). A warning says so when it can only be that of the whole cube.
+        - For a cube with wavelengths, frequencies or the like, the value of the plane is in a keyword
+          with the name of the axis, such as ``WAVE`` or ``FREQ``, and the third axis stays in the
+          WCS, as in the images of IRAF's ``imslice``.
+
+        They are named ``<cube name>_00000.fits`` and so on.
 
         With ``save_to`` (a folder) each image is written there as soon as it is read, and files
         that are there already are refused unless ``overwrite``. Without it the images are in
         memory, or in temporary files when they are too many for it.
         """
-        file = Path(path)
+        if step is not None and not (np.isfinite(step) and step > 0):
+            raise ValueError(f"step={step!r} is not a positive number of seconds")
+        file, start = Path(path), _readers.parse_start(start_time)
         planes, pixels, size = _readers.cube_info(file, hdu) if file.is_file() else (0, 0, 0)
-        return cls._from_planes(_readers.cube_planes(file, hdu), file_stem(file), planes, planes * pixels * size,
-                                "from_cube", progress, workers, cancel, save_to, overwrite)
+        images = _readers.cube_planes(file, hdu, step, start, start_time)
+        return cls._from_planes(images, file_stem(file), planes, planes * pixels * size, "from_cube", progress, workers,
+                                cancel, save_to, overwrite)
 
     @classmethod
     def _from_planes(cls, planes: Iterator[tuple[npt.NDArray[Any], Any]], stem: str, count: int, estimate: int,

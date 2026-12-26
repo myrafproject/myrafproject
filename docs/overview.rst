@@ -181,7 +181,42 @@ by the number of its extension, as in IRAF:
 
 ``Fits.from_path("mosaic.fits")`` is the first one, and a warning says that there are more. An operation in place changes
 only its own image in the file. Copies of the images of one file are one file again, with the primary header and without
-tables. The planes of a cube are something else: :meth:`~myraflib.FitsArray.from_cube` reads them.
+tables.
+
+.. _cube-planes:
+
+The planes of a cube
+~~~~~~~~~~~~~~~~~~~~
+
+Fast cameras write one FITS cube for many exposures. It has one header for all its planes.
+:meth:`~myraflib.FitsArray.from_cube` makes an image of each plane, and works out what belongs to it:
+
+>>> cube = fits.PrimaryHDU(np.zeros((3, 40, 60), dtype=np.int16))
+>>> cube.header["DATE-OBS"], cube.header["EXPTIME"], cube.header["TFRAME"] = "2026-12-01T20:00:00", 0.4, 0.5
+>>> cube.writeto("fast.fits")
+>>> for image in FitsArray.from_cube("fast.fits"):
+...     print(image.pure_header()["DATE-OBS"])
+2026-12-01T20:00:00.000
+2026-12-01T20:00:00.500
+2026-12-01T20:00:01.000
+
+``DATE-OBS`` is the start of the plane. The time from plane to plane is, in this order:
+
+- what you give with ``step``, in seconds,
+- a time axis in the header (``CTYPE3 = 'TIME'``),
+- ``TFRAME`` (Tomo-e Gozen, TriCCS) or ``KCT`` (Andor).
+
+The first plane starts at ``start_time`` if you give it, else when the header says. The FITS standard says that a time axis
+gives the middle of each plane, but many programs write its start. MYRaf compares the first value with the ``DATE-OBS`` of
+the cube to find out which it is. If they do not fit together, it follows the standard, and a warning says so.
+
+``EXPTIME`` becomes the exposure of one plane if the header has that, in ``EXPTIME1`` or ``EXPOSURE``. If it can only be the
+exposure of the whole cube, because it is longer than the step, it stays, and a warning says so. Correct it with
+:meth:`~myraflib.FitsArray.hedit` before you do photometry.
+
+In a cube of wavelengths or frequencies, each plane has its value in a keyword with the name of the axis, such as ``WAVE``
+or ``FREQ``. If the header has that keyword already, the new one is ``WAVE3``. The third axis also stays in the WCS of the
+image, as in the images that IRAF's ``imslice`` makes.
 
 When something fails
 ~~~~~~~~~~~~~~~~~~~~

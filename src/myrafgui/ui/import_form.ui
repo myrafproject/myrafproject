@@ -243,7 +243,7 @@
          <item>
           <widget class="QLineEdit" name="cube">
            <property name="toolTip">
-            <string>Each plane makes one FITS image, with the cube's header</string>
+            <string>Each plane makes one FITS image, with the cube's header and its own time</string>
            </property>
           </widget>
          </item>
@@ -279,6 +279,56 @@
          </property>
          <property name="toolTip">
           <string>The 3-D images in the file</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="cubeStartLabel">
+         <property name="text">
+          <string>Starts at</string>
+         </property>
+         <property name="buddy">
+          <cstring>cubeStart</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="1">
+        <widget class="QLineEdit" name="cubeStart">
+         <property name="toolTip">
+          <string>Time of the first plane (UTC), a date or a JD. Empty: the one shown in grey</string>
+         </property>
+         <property name="placeholderText">
+          <string>as the cube says</string>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="0">
+        <widget class="QLabel" name="cubeStepLabel">
+         <property name="text">
+          <string>Step (s)</string>
+         </property>
+         <property name="buddy">
+          <cstring>cubeStep</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="1">
+        <widget class="QLineEdit" name="cubeStep">
+         <property name="toolTip">
+          <string>Seconds from one plane to the next. Empty: the ones shown in grey</string>
+         </property>
+         <property name="placeholderText">
+          <string>as the cube says</string>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="1">
+        <widget class="QLabel" name="cubeNote">
+         <property name="text">
+          <string/>
+         </property>
+         <property name="wordWrap">
+          <bool>true</bool>
          </property>
         </widget>
        </item>

@@ -170,6 +170,32 @@ def test_cube(form: ImportForm, qtbot: Any, cube: Path, tmp_path: Path) -> None:
     np.testing.assert_array_equal(Fits.from_path(files[1]).data(), np.arange(30, 60).reshape(5, 6))
 
 
+def test_the_times_of_a_cube(form: ImportForm, qtbot: Any, cube: Path, tmp_path: Path) -> None:
+    """The form shows what the header says, and what it lacks until it is given."""
+    header = fits.Header({"DATE-OBS": "2026-12-01T20:00:00", "TFRAME": 0.5})
+    fits.append(cube, np.zeros((3, 5, 6), np.int16), header)
+    ui = form.form
+    assert ui.cubeStep.placeholderText() == ui.cubeStart.placeholderText() == "as the cube says"
+    _choose(form, qtbot, CUBE, cube)
+    assert ui.cubeStep.placeholderText() == ui.cubeStart.placeholderText() == "not in the cube"
+    assert ui.cubeNote.text().startswith("the cube does not say when its planes were taken")
+    ui.cubeStep.setText("2")
+    assert ui.cubeNote.text() == ""
+    ui.cubeStep.clear()
+    ui.hdu.setCurrentIndex(2)
+    assert ui.cubeStep.placeholderText() == "0.5" and ui.cubeStart.placeholderText() == "2026-12-01T20:00:00.000"
+    assert ui.cubeNote.text() == "0.5 s apart from 2026-12-01T20:00:00.000"
+    form.ui.folder.setText(str(tmp_path / "planes"))
+    ui.cubeStep.setText("fast")
+    _run(form, qtbot)
+    assert "Step: 'fast' is not a number" in _messages(form) and not (tmp_path / "planes").exists()
+    ui.cubeStep.setText("2")
+    ui.cubeStart.setText("2459000.5")
+    _run(form, qtbot)
+    dates = [fits.getheader(path)["DATE-OBS"] for path in _group(form.main)[1]]
+    assert dates == [f"2020-05-31T00:00:0{second}.000" for second in (0, 2, 4)]
+
+
 def test_files_are_replaced_only_after_asking(form: ImportForm, qtbot: Any, pictures: list[Path], tmp_path: Path,
                                               monkeypatch: pytest.MonkeyPatch) -> None:
     folder = tmp_path / "out"

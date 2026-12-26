@@ -71,7 +71,8 @@ NAME_KEY = "OBJECT"
 # ----- times ------------------------------------------------------------------------
 
 
-def _scale(header: fits.Header) -> str:
+def header_scale(header: fits.Header) -> str:
+    """Return the time scale of a header's dates, from ``TIMESYS`` (else UTC)."""
     scale = str(header.get("TIMESYS", "utc")).strip().lower()
     return scale if scale in Time.SCALES else "utc"
 
@@ -89,7 +90,7 @@ def header_time(header: fits.Header, key: str = "DATE-OBS") -> Time:
         if clock:
             text = f"{text}T{str(clock).strip()}"
     try:
-        return Time(text, scale=_scale(header))
+        return Time(text, scale=header_scale(header))
     except ValueError as exc:
         raise HeaderKeyError(f"{key} = {header[key]!r} is not a time") from exc
 

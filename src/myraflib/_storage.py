@@ -11,6 +11,8 @@ Rules (see the v4 plan, Core design):
 - On save, whole-number pixels use the smallest integer type that fits;
   pixels with fractions use float32; ``dtype=`` overrides.
 - A file gets its name when it is whole (see ``_writing``).
+- The WCS of an image has two axes. Further ones, which say what a plane of a cube
+  is (its wavelength, its time), stay in the header; see :func:`two_axes`.
 - An extension with ``INHERIT = T`` has the keywords of the primary header too.
   Writing to a file with more than one image is in ``_extensions``.
 """
@@ -79,6 +81,10 @@ _WCS_KEYWORD = re.compile(
     r"|LONPOLE|LATPOLE|RADESYS|EQUINOX|EPOCH|WCSNAME|CRDER\d+|CSYER\d+"
     r"|A_ORDER|B_ORDER|AP_ORDER|BP_ORDER|A_DMAX|B_DMAX|A_\d+_\d+|B_\d+_\d+|AP_\d+_\d+|BP_\d+_\d+)[A-Z]?$"
 )
+
+# The keywords of the single axes, with their numbers.
+_AXIS_KEYWORD = re.compile(r"^(?:(?:CTYPE|CUNIT|CRPIX|CRVAL|CDELT|CROTA|CNAME|CRDER|CSYER)(\d+)|(?:PV|PS)(\d+)_\d+"
+                           r"|(?:CD|PC)(\d+)_(\d+))[A-Z]?$")
 
 # Lookup-table distortion keywords; their tables live in WCSDVARR / D2IMARR extensions.
 _LOOKUP_KEYWORD = re.compile(r"^(CPDIS\d|CPERR\d|DP\d\..+|D2IMDIS\d|D2IMERR\d|D2IM\d\..+|D2IMEXT)$")
@@ -394,6 +400,71 @@ def _safe_wcs_header(header: fits.Header) -> fits.Header:
     return safe
 
 
+def last_axis(key: str) -> int:
+    """Return the number of the WCS axis that the keyword ``key`` describes, the higher one of two; 0 for none."""
+    found = _AXIS_KEYWORD.match(key)
+    return max(int(number) for number in found.groups() if number) if found else 0
+
+
+def two_axes(header: fits.Header, plane: float = 1.0) -> fits.Header:
+    """Return ``header`` with the first two axes of its WCS only, as they are at ``plane`` (from 1) of the third axis.
+
+    Pixels of an image without a third axis are at 1 there. If the position on the sky depends on
+    the plane, ``CRPIX1`` and ``CRPIX2`` are moved. An image that has other axes than these gets no WCS.
+    """
+    if not any(last_axis(key) > 2 for key in header):
+        return header
+    flat = header.copy()
+    if not _on_first_axes(header):
+        for key in [key for key in dict.fromkeys(flat) if last_axis(key) or key == "WCSAXES"]:
+            flat.remove(key, remove_all=True)
+        return flat
+    matrix = axis_matrix(header)
+    centres = [_number(header, f"CRPIX{axis}", 0.0) for axis in range(3, len(matrix) + 1)]
+    places = np.array([plane] + [1.0] * (len(matrix) - 3)) - centres
+    moved = matrix[:2, 2:] @ places
+    if moved.any() and np.linalg.det(matrix[:2, :2]):
+        for axis, shift in enumerate(np.linalg.solve(matrix[:2, :2], moved), start=1):
+            flat[f"CRPIX{axis}"] = _number(header, f"CRPIX{axis}", 0.0) - float(shift)
+    for key in [key for key in dict.fromkeys(flat) if last_axis(key) > 2]:
+        flat.remove(key, remove_all=True)
+    for key in [key for key in flat if re.fullmatch(r"WCSAXES[A-Z]?", key)]:
+        flat[key] = 2
+    return flat
+
+
+def _on_first_axes(header: fits.Header) -> bool:
+    """Return whether the pixels of an image are along the first two axes of its WCS.
+
+    IRAF can cut an image out of a cube along x or y. The WCS still has the axes of the cube then, and
+    ``WAXMAP01`` has two numbers for each: the axis of the image, from 1 (0: cut away), and a place.
+    """
+    places = str(header.get("WAXMAP01", "")).split()
+    return len(places) < 4 or (places[0], places[2]) == ("1", "2")
+
+
+def axis_matrix(header: fits.Header) -> npt.NDArray[np.float64]:
+    """Return the matrix from pixels to the units of the axes of a WCS: ``CDi_j``, or ``CDELTi`` times ``PCi_j``.
+
+    Each axis has the one or the other: a cube can have ``CD`` for the sky and ``CDELT3`` for its planes.
+    """
+    axes = range(1, max([2, *(last_axis(key) for key in header if not key[-1:].isalpha())]) + 1)
+
+    def row(axis: int) -> list[float]:
+        if any(f"CD{axis}_{j}" in header for j in axes):
+            return [_number(header, f"CD{axis}_{j}", 0.0) for j in axes]
+        step = _number(header, f"CDELT{axis}", 1.0)
+        return [step * _number(header, f"PC{axis}_{j}", float(axis == j)) for j in axes]
+
+    return np.array([row(axis) for axis in axes])
+
+
+def _number(header: fits.Header, key: str, default: float) -> float:
+    """Return the number in the keyword ``key``, or ``default`` when there is none."""
+    value = header.get(key, default)
+    return float(value) if isinstance(value, (int, float)) else default
+
+
 def is_wcs_keyword(key: str) -> bool:
     """Return True if ``key`` belongs to a WCS: standard, SIP, DSS plate solution or lookup-table distortion."""
     return bool(_WCS_KEYWORD.match(key) or _DSS_KEYWORD.match(key) or _LOOKUP_KEYWORD.match(key))
@@ -424,7 +495,7 @@ def wcs_from_header(header: fits.Header, hdul: fits.HDUList | None = None, warn:
     """
     import warnings
 
-    safe = _safe_wcs_header(header)
+    safe = two_axes(_safe_wcs_header(header))
     if lookup_keywords(safe) and hdul is None:
         if warn:
             logger.warning("header names lookup-table distortions (CPDIS/D2IM) but not their tables; "
@@ -534,9 +605,11 @@ def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits
         # The WCS was changed by a transform: replace every old WCS keyword
         # (CD and PC forms, SIP terms, DSS plate solution, ...). Leaving old
         # keywords next to new ones crashes astropy's wcslib on reading.
+        further = further_axes(header)
         for keyword in [key for key in header if _WCS_KEYWORD.match(key) or _DSS_KEYWORD.match(key)]:
             header.remove(keyword, ignore_missing=True, remove_all=True)
         header.update(wcs.to_header(relax=True))
+        header.update(further)
     # Lookup-table keywords always follow the WCS object (to_header leaves them out).
     for keyword in lookup_keywords(header):
         header.remove(keyword, ignore_missing=True, remove_all=True)
@@ -549,6 +622,18 @@ def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits
     except ValueError:  # not a FITS standard unit (e.g. electron, from cosmic_clean): astropy's own name
         header["BUNIT"] = unit.to_string()
     return header
+
+
+def further_axes(header: fits.Header) -> fits.Header:
+    """Return the cards of the WCS axes after the second, as they stand next to a WCS that astropy writes."""
+    kept = fits.Header([card for card in header.cards
+                        if last_axis(card.keyword) > 2 and not re.match(r"(CD|PC)\d", card.keyword)])
+    if kept:
+        matrix = axis_matrix(header)  # astropy writes CDELT and PC, which cannot stand next to CD
+        for axis in range(3, len(matrix) + 1):
+            kept[f"CDELT{axis}"] = float(matrix[axis - 1, axis - 1])
+        kept["WCSAXES"] = len(matrix)
+    return kept
 
 
 def _same_wcs(new: WCS, old: WCS | None) -> bool:
