@@ -37,3 +37,9 @@ def test_groups_keep_their_images(images, keys):
 
 def test_groups_have_the_same_objects(images):
     assert images.group_by("FILTER")[("R",)][1] is images[2]
+
+
+def test_a_pattern_gives_sorted_files(images, tmp_path, monkeypatch):
+    names = [str(tmp_path / f"image{i}.fits") for i in (2, 0, 1)]
+    monkeypatch.setattr("myraflib.fitsarray.glob", lambda pattern: names)
+    assert abs(FitsArray.from_pattern(str(tmp_path / "*.fits"))) == sorted(names)
