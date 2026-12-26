@@ -12,7 +12,7 @@ from astropy.table import Table
 from astropy.wcs import WCS
 
 from myraflib import Fits, FitsArray, fits as fits_module
-from myraflib.error import Unsolvable
+from myraflib.error import ImageError, Unsolvable
 
 pytestmark = pytest.mark.usefixtures("defaults")
 
@@ -152,3 +152,63 @@ def test_map_to_sky_keeps_what_is_on_the_image(one_star, monkeypatch):
     found = one_star.map_to_sky()
     assert found["name"].tolist() == ["first pixel", "last pixel", "star"]
     np.testing.assert_allclose(found[["xcentroid", "ycentroid"]].iloc[2].tolist(), (150, 60), atol=1e-4)
+
+
+@pytest.fixture
+def nova(monkeypatch):
+    """Let astrometry.net answer with a header or an error; gives the options it was called with."""
+    asked = []
+
+    def _nova(answer):
+        class Nova:
+            def solve_from_image(self, *_, **options):
+                asked.append(options)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+
+        monkeypatch.setattr(fits_module, "AstrometryNet", Nova)
+        return asked
+
+    return _nova
+
+
+def test_solve_field_uses_the_timeout(field, nova):
+    asked = nova(Header(SOLUTION))
+    solved, *_ = field
+    solved.solve_field("key", solve_timeout=7)
+    FitsArray([solved]).solve_field("key", solve_timeout=8)
+    assert [each["solve_timeout"] for each in asked] == [7, 8]
+
+
+@pytest.mark.parametrize("answer, reason", [
+    (RuntimeError("Unable to log in to astrometry.net"), "Unable to log in"),
+    (ConnectionError("no network"), "no network"),
+    (TimeoutError("Solve timed out without success or failure", 1234), "7 seconds"),
+    ({}, "no solution"),
+])
+def test_solve_field_tells_the_reason(one_star, nova, answer, reason):
+    nova(answer)
+    with pytest.raises(Unsolvable, match=reason) as failed:
+        one_star.solve_field("key", solve_timeout=7)
+    assert isinstance(answer, dict) or failed.value.__cause__ is answer
+
+
+def test_solve_field_does_not_hide_other_errors(one_star, nova, tmp_path):
+    """The image was solved; that the file is there already is another matter."""
+    nova(Header(SOLUTION))
+    output = tmp_path / "there.fits"
+    output.write_text("")
+    with pytest.raises(OSError, match="exist"):
+        one_star.solve_field("key", output=str(output))
+
+
+def test_an_image_that_cannot_be_matched_does_not_end_the_work(field, make, nova):
+    solved, other, _ = field
+    nova(Header(SOLUTION))
+    empty = make(np.random.default_rng(9).normal(100, 2, (HEIGHT, WIDTH)), "empty.fits")
+    images = FitsArray([solved, empty, other], on_error="skip")
+    assert [each.pure_header()["FILTER"] for each in images.solve_field("key")] == ["V", "R"]
+    assert [each.file for each in images.skipped] == [abs(empty)]
+    with pytest.raises(ImageError, match="empty.fits"):
+        FitsArray([solved, empty, other]).solve_field("key")

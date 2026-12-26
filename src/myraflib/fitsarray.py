@@ -1227,6 +1227,9 @@ class FitsArray(DataArray):
         ------
         Unsolvable
             when the reference data is unsolvable or timeout
+        ImageError
+            when the stars of an image cannot be matched with the reference, unless `on_error` is "skip":
+            then the image is in `skipped`, and the others are solved
         """
         self.logger.info("Solving field")
 

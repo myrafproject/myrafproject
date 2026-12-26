@@ -1103,18 +1103,30 @@ class Fits(Data):
         Raises
         ------
         Unsolvable
-            when the data is unsolvable or timeout
+            when the data is unsolvable or timeout. The message has the reason, such as a wrong API key
+            or a lost connection
         """
+        self.logger.info("Solving field")
+
         try:
-            self.logger.info("Solving field")
             ast = AstrometryNet()
             ast.api_key = api_key
-            wcs_header = ast.solve_from_image(abs(self), force_image_upload=force_image_upload)
-            header = replace_wcs(self.pure_header(), wcs_header)
-            return self.__class__.from_data_header(self.data(), header=header, output=output, override=override)
+            wcs_header = ast.solve_from_image(
+                abs(self), force_image_upload=force_image_upload, solve_timeout=solve_timeout
+            )
+        except TimeoutError as error:
+            self.logger.error(error)
+            raise Unsolvable(f"Cannot solve: astrometry.net gave no answer in {solve_timeout} seconds") from error
         except Exception as error:
             self.logger.error(error)
-            raise Unsolvable("Cannot solve")
+            raise Unsolvable(f"Cannot solve: {error}") from error
+
+        if not wcs_header:
+            self.logger.error("astrometry.net found no solution")
+            raise Unsolvable("Cannot solve: astrometry.net found no solution for the image")
+
+        header = replace_wcs(self.pure_header(), wcs_header)
+        return self.__class__.from_data_header(self.data(), header=header, output=output, override=override)
 
     def solve_from(self, solved: Self, output: Optional[str] = None,
                    max_control_points: int = 50, min_area: int = 5,
