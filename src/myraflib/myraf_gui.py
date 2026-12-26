@@ -43,7 +43,7 @@ from ginga.canvas.types.basic import Circle, Rectangle, Text
 from ginga.qtw.ImageViewQt import CanvasView
 
 import myrafgui
-from myraflib import FitsArray, Fits
+from myraflib import FitsArray, Fits, __version__
 from myraflib.error import Unsolvable
 from myrafgui import Ui_MainWindow, Ui_FormDisplay, Ui_FormArithmetic, Ui_FormCombine, Ui_FormCosmicCleaner, \
     Ui_FormAlign, Ui_FormShift, Ui_FormRotate, Ui_FormHedit, Ui_FormBin, Ui_FormCrop, Ui_FormHeader, Ui_FormHSelect, \
@@ -4212,6 +4212,7 @@ class AboutForm(QWidget, Ui_FormAbout):
         super(AboutForm, self).__init__(parent)
         self.parent = parent
         self.setupUi(self)
+        self.label_3.setText(f"Version {__version__}")
 
         self.setWindowIcon(QIcon(LOGO))
 
@@ -4255,7 +4256,7 @@ class LogForm(QWidget, Ui_FormLog):
 
 # noinspection PyUnresolvedReferences
 def main():
-    parser = argparse.ArgumentParser(description='MYRaf V3 Beta')
+    parser = argparse.ArgumentParser(description=f'MYRaf {__version__}')
     parser.add_argument("--logger", "-ll", default=10, type=int,
                         help="Logger level: CRITICAL=50, ERROR=40, WARNING=30, INFO=20, DEBUG=10, NOTSET=0")
     parser.add_argument("--logfile", "-lf", default=None, type=str, help="Path to log file")

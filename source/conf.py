@@ -8,10 +8,14 @@
 
 # from sphinx_astropy.conf import *
 
+import re
+from pathlib import Path
+
 project = 'MYRaf'
 copyright = '2024, Mohammad Niaei, Yücel Kılıç'
 author = 'Mohammad Niaei, Yücel Kılıç'
-release = '0.0.2 Beta'
+release = re.search(r'__version__ = "(.+)"', (Path(__file__).parents[1] / 'src/myraflib/__init__.py').read_text(
+    encoding='utf-8')).group(1)
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
