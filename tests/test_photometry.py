@@ -162,3 +162,10 @@ def test_of_many_images(field):
     for kind in [*KINDS, "photometry"]:
         table = getattr(images, kind)(X, Y, 10, annulus=(15, 20), gain=2.0)
         assert table["flux"].to_numpy() == pytest.approx(FLUX, rel=2e-3)
+
+
+def test_extract_of_an_empty_sky_gives_an_empty_table(make):
+    empty = make(np.random.default_rng(0).normal(100, 5, (64, 64)))
+    table = empty.extract()
+    assert len(table) == 0
+    assert {"xcentroid", "ycentroid", "flux"} <= set(table.columns)

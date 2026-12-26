@@ -28,7 +28,7 @@ from scipy import ndimage
 from sep import extract as sep_extract, Background
 from typing_extensions import Self
 
-from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
+from .error import NothingToDo, AlignError, OverCorrection, CardNotFound, Unsolvable
 from .headers import name_of, of_image, read_wcs, replace_wcs, to_save, transform_wcs, without_wcs
 from .models import Data, NUMERICS
 from .photometry import measure, measure_sky, ring_of
@@ -1455,7 +1455,7 @@ class Fits(Data):
         Returns
         -------
         pd.DataFrame
-            List of sources found on the image.
+            List of sources found on the image. It is empty when there is none.
         """
         self.logger.info("Extracting sources (sep_extract) from images")
 
@@ -1464,9 +1464,8 @@ class Fits(Data):
         sources = sep_extract(self.data() - bkg.back(), thresh,
                               minarea=min_area)
         sources.sort(order="flux")
-        if len(sources) < 0:
-            self.logger.error("No source was found")
-            raise NumberOfElementError("No source was found")
+        if len(sources) == 0:
+            self.logger.warning("No source was found")
 
         return pd.DataFrame(
             sources,
