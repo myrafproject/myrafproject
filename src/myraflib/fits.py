@@ -31,7 +31,7 @@ from sep import extract as sep_extract, Background, sum_circle
 from typing_extensions import Self
 
 from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
-from .headers import replace_wcs, to_save, transform_wcs
+from .headers import of_image, replace_wcs, to_save, transform_wcs, without_wcs
 from .models import Data, NUMERICS
 from .utils import Fixer, Check
 
@@ -304,6 +304,21 @@ class Fits(Data):
         self.logger.info("Resetting ZMag to 25")
         self.ZMag = 25
 
+    @staticmethod
+    def __image_index(hdus: fts.HDUList) -> int:
+        """Where the image of the file is: in the first HDU that has one."""
+        for index, hdu in enumerate(hdus):
+            if hdu.is_image and hdu.shape:
+                return index
+        return 0
+
+    def __image_header(self) -> Header:
+        with fts.open(abs(self)) as hdus:
+            index = self.__image_index(hdus)
+            if index == 0:
+                return hdus[0].header.copy()
+            return of_image(hdus[0].header, hdus[index].header)
+
     def header(self) -> pd.DataFrame:
         """
         Returns headers of the fits file
@@ -315,7 +330,7 @@ class Fits(Data):
         """
         self.logger.info("Getting header")
 
-        header = fts.getheader(abs(self))
+        header = self.__image_header()
 
         return pd.DataFrame(
             {i: header[i] for i in header if isinstance(header[i], (bool, int, float, str))}, index=[0]).assign(
@@ -338,12 +353,13 @@ class Fits(Data):
         """
         self.logger.info("Getting data")
 
-        data = fts.getdata(abs(self))
-        if not isinstance(data, np.ndarray):
-            self.logger.error("Unknown Fits type")
-            raise ValueError("Unknown Fits type.  Maybe its a fits table and not an image.")
+        with fts.open(abs(self)) as hdus:
+            image = hdus[self.__image_index(hdus)]
+            if not image.is_image or image.data is None:
+                self.logger.error("Unknown Fits type")
+                raise ValueError("Unknown Fits type.  Maybe its a fits table and not an image.")
 
-        return data.astype(float)
+            return image.data.astype(float)
 
     def value(self, x: int, y: int) -> float:
         """
@@ -382,7 +398,7 @@ class Fits(Data):
         """
         self.logger.info("Getting header (as an astropy header object)")
 
-        return fts.getheader(abs(self))
+        return self.__image_header()
 
     def ccd(self) -> CCDData:
         """
@@ -395,7 +411,13 @@ class Fits(Data):
         """
         self.logger.info("Getting CCDData")
 
-        return CCDData.read(self.file, unit="adu")
+        with fts.open(abs(self)) as hdus:
+            index = self.__image_index(hdus)
+
+        ccd = CCDData.read(self.file, unit="adu", hdu=index)
+        if index > 0:
+            ccd.header.extend(without_wcs(self.__image_header()), unique=True)
+        return ccd
 
     def imstat(self) -> pd.DataFrame:
         """
@@ -584,14 +606,15 @@ class Fits(Data):
             if isinstance(keys, str):
                 keys = [keys]
 
-            with fts.open(abs(self), "update") as hdu:
+            with fts.open(abs(self), "update") as hdus:
+                # An image in an extension has the keywords of the primary HDU, too
+                headers = [hdus[index].header for index in {0, self.__image_index(hdus)}]
                 for key in keys:
-                    if key in hdu[0].header:
-                        del hdu[0].header[key]
-                    else:
+                    if not any(key in header for header in headers):
                         self.logger.info("Key does not exist")
 
-                hdu.flush()
+                    for header in headers:
+                        header.remove(key, ignore_missing=True)
 
         else:
             if values is None:
@@ -604,16 +627,16 @@ class Fits(Data):
                 self.logger.error("List of keys and values must be equal in length")
                 raise ValueError("List of keys and values must be equal in length")
 
-            with fts.open(abs(self), "update") as hdu:
+            with fts.open(abs(self), "update") as hdus:
+                primary, image = hdus[0].header, hdus[self.__image_index(hdus)].header
                 for key, value, comment in zip(keys_to_use, values_to_use, comments_to_use):
                     if value_is_key:
-                        hdu[0].header[key] = hdu[0].header[value]
-                    else:
-                        hdu[0].header[key] = value
-                    if comment is not None:
-                        hdu[0].header.comments[key] = comment
+                        value = image[value] if value in image else primary[value]
 
-                hdu.flush()
+                    header = primary if key in primary and key not in image else image
+                    header[key] = value
+                    if comment is not None:
+                        header.comments[key] = comment
 
         return self
 
