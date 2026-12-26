@@ -158,8 +158,6 @@ What is said above holds for a ``FitsArray``, too. These are only for many image
      - ``FitsArray.from_paths(paths)``: a file that does not exist is an error, and no longer left out
    * - ``FitsArray.sample(5)``
      - ``FitsArray([Fits.sample(), Fits.sample()])``
-   * - ``images.append(image)``
-     - ``images = images.append(image)``: it returns a new ``FitsArray``, and leaves ``images`` as it is
    * - ``del images[0]``
      - ``images = images[1:]``
    * - ``images.add([1, 2])``, ``images.shift([1, 2], [3, 4])``, and other lists with a value for each image

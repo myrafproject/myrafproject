@@ -112,13 +112,40 @@ def test_a_mask_chooses_images() -> None:
         images[True]
 
 
-def test_merge_is_in_place_and_append_returns_a_new_array() -> None:
-    first, second = FitsArray([_image(1)]), FitsArray([_image(2)])
-    assert first.merge(second) is None  # type: ignore[func-returns-value]
-    assert (len(first), len(second)) == (2, 1)
-    appended = first.append(_image(3))
-    assert (len(first), len(appended)) == (2, 3)
-    assert [float(image.data()[0, 0]) for image in appended] == [1.0, 2.0, 3.0]
+def _levels(images: FitsArray) -> list[float]:
+    return [float(image.data()[0, 0]) for image in images]
+
+
+def test_merge_and_append_add_to_the_array() -> None:
+    first, second = FitsArray([_image(1)], workers=3), FitsArray([_image(2)])
+    part = first[:]
+    assert first.merge(second) is first and (len(first), len(second), len(part)) == (2, 1, 1)
+    assert first.append(_image(3)) is first and _levels(first) == [1, 2, 3] and first.workers == 3
+    for image in first:  # the loop is over the images there were
+        first.append(image)
+    assert _levels(first.merge(first)) == [1, 2, 3, 1, 2, 3] * 2
+    with pytest.raises(TypeError, match="merge adds a FitsArray, got Fits; append adds a Fits"):
+        second.merge(_image(1))  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="holds Fits images, got FitsArray"):
+        second.append(first)  # type: ignore[arg-type]
+    assert _levels(second) == [2]
+
+
+def test_merge_and_append_with_save_to_write_copies(files: list[Path], tmp_path: Path) -> None:
+    images, other = FitsArray.from_paths(files[:1], workers=3), FitsArray.from_paths(files[1:])
+    before = [path.read_bytes() for path in files]
+    merged = images.merge(other, save_to=tmp_path / "all")
+    assert merged.files() == [tmp_path / "all" / path.name for path in files] and merged.workers == 3
+    assert _levels(merged) == _levels(FitsArray.from_paths(files))
+    added = _image(9)
+    appended = images.append(added, save_to=tmp_path / "two")
+    assert appended.files() == [tmp_path / "two" / files[0].name, tmp_path / "two" / f"{added.label}.fits"]
+    assert images.files() == files[:1] and other.files() == files[1:] and added.path is None
+    with pytest.raises(OverwriteError):
+        images.merge(other, save_to=tmp_path / "all")
+    with pytest.raises(ValueError, match="output file names repeat"):
+        images.merge(images, save_to=tmp_path / "twice")
+    assert not (tmp_path / "twice").exists() and [path.read_bytes() for path in files] == before
 
 
 # ----- per-image results ---------------------------------------------------------------

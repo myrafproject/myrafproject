@@ -331,14 +331,29 @@ class FitsArray:
         """Return the label of each image, as a list: its name in the ``image`` column of tables."""
         return [image.label for image in self._images]
 
-    def merge(self, other: FitsArray) -> None:
-        """Add the images of ``other`` to the end of this ``FitsArray``, which changes; ``other`` does not."""
-        self._images.extend(other._images)
-        self._names.extend(other._names)
+    def merge(self, other: FitsArray, save_to: str | Path | None = None) -> FitsArray:
+        """Add the images of ``other``, another ``FitsArray``, at the end; ``other`` does not change.
 
-    def append(self, image: Fits) -> FitsArray:
-        """Return a new ``FitsArray`` with ``image``, a ``Fits``, added at the end."""
-        return self._new([*self._images, image], [*self._names, _file_name(image)])
+        Without ``save_to`` this ``FitsArray`` gets them and is returned; no file is read or
+        written. With ``save_to`` (a folder) copies of all the images, its own and those added, are
+        written there and returned instead, and this ``FitsArray`` is unchanged.
+        """
+        if not isinstance(other, FitsArray):
+            raise TypeError(f"merge adds a FitsArray, got {type(other).__name__}; append adds a Fits")
+        merged = self._new([*self._images, *other._images], [*self._names, *other._names])
+        if save_to is not None:
+            return merged.save(save_to)
+        self._images, self._names = merged._images, merged._names  # new lists: a loop over the images goes on as it was
+        return self
+
+    def append(self, image: Fits, save_to: str | Path | None = None) -> FitsArray:
+        """Add ``image``, a ``Fits``, at the end.
+
+        Without ``save_to`` this ``FitsArray`` gets it and is returned; no file is read or written.
+        With ``save_to`` (a folder) copies of all the images, with the one added, are written there
+        and returned instead, and this ``FitsArray`` is unchanged.
+        """
+        return self.merge(self._new([image]), save_to)
 
     # ----- applying a method to every image -----------------------------
 
