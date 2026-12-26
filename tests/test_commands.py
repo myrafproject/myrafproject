@@ -78,3 +78,16 @@ def test_rotate(im, files, arguments, radians):
     im("rotate", files / "in/*.fits", angle, files / "out", *options)
     for name in ("a.fits", "b.fits"):
         np.testing.assert_allclose(image(files / "out" / name).data(), image(files / "in" / name).rotate(radians).data())
+
+
+@pytest.mark.parametrize("reference", ["1", "in/b.fits"])
+def test_align(im, files, reference):
+    """The reference is the number of an image, or a file."""
+    im("align", files / "in/*.fits", files / reference if "/" in reference else reference, files / "out")
+    before, after, target = (image(files / each).data()[6:-6, 6:-6] for each in ("in/a.fits", "out/a.fits", "in/b.fits"))
+    assert np.abs(after - target).max() < 0.2 * np.abs(before - target).max()
+
+
+def test_align_with_neither(im, files):
+    with pytest.raises(ValueError, match="path or a number"):
+        im("align", files / "in/*.fits", "nosuch.fits", files / "out")
