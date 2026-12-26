@@ -3571,11 +3571,11 @@ class WCSForm(QWidget, Ui_FormWCS):
         progress.setAutoClose(True)
 
         try:
-            solved = reference.solve_field(api_key, False)
+            solved = reference.solve_field(api_key)
         except Exception as e:
 
             progress.close()
-            self.parent.gui_functions.error("Couldn't solve the reference image")
+            self.parent.gui_functions.error(f"Couldn't solve the reference image.\n{e}")
             self.parent.logger.warning(e)
             return
 
