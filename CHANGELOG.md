@@ -28,6 +28,8 @@ Python 3.14 or newer. The last MYRaf 3, for Python 3.11, can still be installed 
   split into images.
 - Shift, rotate and bin can give the same pixels as IRAF; they are compared with the output of IRAF 2.18.1.
 - One set of settings and observatories for the library, the command line and the window.
+- The window remembers the options of every tool. Align, Shift and Rotate share theirs, so *As IRAF* is ticked once for all
+  three, there or in Settings. An image window saves what it shows as a PNG, JPEG or PDF file.
 - New documentation, with example notebooks.
 
 ### Changed

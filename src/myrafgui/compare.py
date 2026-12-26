@@ -21,14 +21,15 @@ from typing import Any
 
 import numpy.typing as npt
 from ginga.canvas.CanvasObject import get_canvas_types
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
-from myrafgui import style
+from myrafgui import picture, style
 from myrafgui.canvas import CanvasView, format_number
 from myrafgui.room import LINES, Line
 from myrafgui.viewer import Frame, Viewer, ginga_image, pixel_value, unreadable
 from myrafgui.widgets import ElidedLabel
 from myraflib.fits import Fits
+from myraflib.fitsarray import file_stem
 
 logger = logging.getLogger(__name__)
 
@@ -219,6 +220,21 @@ class CompareViewer(Viewer):
     def _extent(self) -> tuple[int, int] | None:
         """Show both images whole, whatever their shapes."""
         return self._sides(self.frame, self.second_frame)
+
+    # ----- saving what is shown -------------------------------------------------
+
+    def picture(self) -> QtGui.QPixmap:
+        """Return the images beside each other, under their names; one that cannot be read is left out."""
+        self._clear_crosses()
+        shown = [(caption.text(), picture.grab(view))
+                 for caption, view in zip(self.captions, self.canvases, strict=True)
+                 if view.get_image() is not None and (view is not self.difference or self.ui.difference.isChecked())]
+        if not shown:
+            raise ValueError("neither image can be read")
+        return picture.side_by_side(shown)
+
+    def picture_name(self) -> str:
+        return f"{file_stem(self.paths[0])}_{file_stem(self.second_path)}"
 
     # ----- the cursor -----------------------------------------------------------
 

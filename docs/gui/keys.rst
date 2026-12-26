@@ -65,7 +65,7 @@ An image
    * - two fingers on a touchpad
      - Move the image; apart or together to zoom
    * - right click
-     - Menu, with *Fit*, *Reset view* and *Copy position*
+     - Menu, with *Fit*, *Reset view*, *Copy position* and *Save picture…*
    * - :kbd:`Home`
      - Show the whole image
    * - :kbd:`+` or :kbd:`=`, and :kbd:`-`
@@ -80,6 +80,8 @@ An image
      - Blink: switch between this frame and the next
    * - :kbd:`Ctrl+C`
      - Copy the position under the mouse
+   * - :kbd:`Ctrl+S`
+     - Save what is shown as a picture
 
 Marking positions on an image
 -----------------------------

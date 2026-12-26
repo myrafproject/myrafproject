@@ -40,7 +40,6 @@ class CCDProcForm(BaseForm):
 
     title = "CCDProc"
     makes_images = True
-    has_defaults = True
 
     def build(self) -> None:
         self.form = Ui_CCDProc()
@@ -81,7 +80,6 @@ class CombineForm(BaseForm):
     title = "Combine"
     makes_images = True
     one_file = True
-    has_defaults = True
 
     def build(self) -> None:
         self.form = Ui_Combine()
@@ -212,7 +210,6 @@ class CosmicCleanForm(BaseForm):
 
     title = "Cosmic clean"
     makes_images = True
-    has_defaults = True
 
     NUMBERS = {"sigclip": "sigma limit", "sigfrac": "neighbours", "objlim": "contrast", "gain": "gain",
                "readnoise": "read noise", "satlevel": "saturation", "psffwhm": "PSF FWHM", "psfbeta": "Moffat beta"}

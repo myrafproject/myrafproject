@@ -18,6 +18,14 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 from myrafgui import app, settings, style  # noqa: E402
 from myrafgui.forms.analyze import StorageForm  # noqa: E402
 from myrafgui.forms.astrometry import AstrometryForm  # noqa: E402
+from myrafgui.forms.geometry import (  # noqa: E402
+    BOUNDARY,
+    CONSTANT,
+    INTERPOLANT,
+    MATCH_IRAF,
+    SHARED,
+    ShiftForm,
+)
 from myrafgui.forms.settings import API_KEY, SettingsWindow, usable_folder  # noqa: E402
 from myrafgui.forms.wcs import WcsForm  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
@@ -71,14 +79,21 @@ def _to_front(form: QtWidgets.QWidget) -> None:
     QtWidgets.QApplication.sendEvent(form, QtCore.QEvent(QtCore.QEvent.Type.WindowActivate))
 
 
+def _box(ui: Any) -> Any:
+    """Return the fields of the resampling options in the Settings window."""
+    return ui.resamplingRow.itemAt(0).widget().ui
+
+
 # ----- showing and storing ------------------------------------------------------------
 
 
 def test_shows_every_setting_that_no_form_keeps(window: MainWindow) -> None:
     form = _open(window)
     general = {key for key in config.keys() if key.partition(".")[0] not in ("edit", "operations")}
-    elsewhere = {"gui.geometry", "gui.state", "gui.tabs", "ZMag", "api_key"}  # the main window, Photometry; an alias
-    assert {field.key for field in form.fields} == (general - elsewhere) | {API_KEY, SERVER}
+    elsewhere = {"gui.geometry", "gui.state", "gui.tabs", "ZMag", "api_key",  # the main window, Photometry; an alias
+                 *(key for key in general if key.startswith("gui.viewer."))}  # what was chosen last there
+    assert {field.key for field in form.fields} == (general - elsewhere) | {API_KEY, SERVER, *SHARED}
+    assert _options(form) == {"interpolant": "linear", "match_iraf": False, "boundary": "nearest", "constant": 0.0}
     ui = form.ui
     assert ui.theme.currentText() == "MYRaf dark" and ui.level.currentText() == "What it does (INFO)"
     assert (ui.speed.value(), ui.memory.value(), ui.lowFree.value(), ui.minShare.value()) == (100, 50, 10, 5)
@@ -86,6 +101,11 @@ def test_shows_every_setting_that_no_form_keeps(window: MainWindow) -> None:
     assert ui.confirm.isChecked() and ui.autoClean.isChecked() and ui.folder.text() == ui.apiKey.text() == ""
     assert ui.server.currentText() == config.default(SERVER) and str(config.folder) in ui.note.text()
     assert "of the free memory" in ui.memoryNote.text()
+
+
+def _options(form: Any) -> dict[str, Any]:
+    options: dict[str, Any] = form.resampling.options()
+    return options
 
 
 CHANGES: dict[str, tuple[Callable[[Any, Any], object], object]] = {
@@ -98,6 +118,10 @@ CHANGES: dict[str, tuple[Callable[[Any, Any], object], object]] = {
     "temp.auto_clean": (lambda ui, qtbot: ui.autoClean.click(), False),
     "temp.low_free": (lambda ui, qtbot: ui.lowFree.setValue(20), 0.2),
     "temp.min_share": (lambda ui, qtbot: ui.minShare.setValue(0), 0.0),
+    BOUNDARY: (lambda ui, qtbot: _choose(_box(ui).boundary, "wrap"), "wrap"),
+    CONSTANT: (lambda ui, qtbot: _type(qtbot, _box(ui).constant, "5"), 5.0),
+    INTERPOLANT: (lambda ui, qtbot: _choose(_box(ui).interpolant, "spline3"), "spline3"),
+    MATCH_IRAF: (lambda ui, qtbot: _box(ui).matchIraf.click(), True),
     API_KEY: (lambda ui, qtbot: _type(qtbot, ui.apiKey, " secret "), "secret"),
     SERVER: (lambda ui, qtbot: _choose(ui.server, "simbad.harvard.edu"), "simbad.harvard.edu"),
 }
@@ -105,6 +129,8 @@ CHANGES: dict[str, tuple[Callable[[Any, Any], object], object]] = {
 
 @pytest.mark.parametrize("key", CHANGES)
 def test_a_change_is_stored_at_once_and_told(window: MainWindow, qtbot: Any, key: str) -> None:
+    if key == CONSTANT:  # it is in use only then
+        config.set(BOUNDARY, "constant")
     form = _open(window)
     told: list[str] = []
     window.settings_changed.connect(lambda changed: told.append(changed))
@@ -112,7 +138,35 @@ def test_a_change_is_stored_at_once_and_told(window: MainWindow, qtbot: Any, key
     change(form.ui, qtbot)
     assert config.get(key) == value and told == [key]
     now = Fixer.flatten(config.settings())
-    assert {name for name in now if now[name] != config.default(name)} == {key}  # and nothing else
+    assert {name for name in now if now[name] != config.default(name)} - {BOUNDARY} == {key} - {BOUNDARY}
+
+
+def test_an_interpolant_of_irafs_only_turns_as_iraf_on(window: MainWindow) -> None:
+    shift = cast(ShiftForm, _open(window, "Shift", ShiftForm))
+    form = _open(window)
+    box = _box(form.ui)
+    _choose(box.interpolant, "sinc")
+    assert (config.get(INTERPOLANT), config.get(MATCH_IRAF)) == ("sinc", True) and box.matchIraf.isChecked()
+    assert shift.resampling.options()["interpolant"] == "sinc" and shift.resampling.options()["match_iraf"]
+    box.matchIraf.click()  # sinc is only there as IRAF has it
+    assert (config.get(INTERPOLANT), config.get(MATCH_IRAF)) == ("linear", False)
+    assert box.interpolant.currentText() == "linear" and not box.constant.isEnabled()
+    assert shift.resampling.options() == _options(form)
+    config.set(BOUNDARY, "constant")
+    config.set(INTERPOLANT, "drizzle")  # myraf config, in a terminal
+    _to_front(form)
+    assert box.constant.isEnabled() and box.interpolant.currentData() == "drizzle" and box.matchIraf.isChecked()
+    form.ask = lambda question: True
+    form.ui.defaultsButton.click()
+    assert [config.get(key) for key in SHARED] == [config.default(key) for key in SHARED]
+    assert shift.resampling.options() == _options(form) and _options(form)["interpolant"] == "linear"
+
+
+def test_a_constant_that_is_no_number_is_refused(window: MainWindow, qtbot: Any) -> None:
+    config.set(BOUNDARY, "constant")
+    box = _box(_open(window).ui)
+    _type(qtbot, box.constant, "sky")
+    assert config.get(CONSTANT) == 0.0 and box.constant.text() == "0.0" and "'sky'" in _messages(window)
 
 
 def test_theme_and_log_level_take_effect_at_once(window: MainWindow) -> None:
@@ -274,6 +328,10 @@ def test_open_forms_take_the_key_and_the_server(window: MainWindow, qtbot: Any) 
     wcs.form.server.setCurrentText("simbad.cds.unistra.fr")
     window.store(wcs.values())
     assert ui.server.currentText() == "simbad.cds.unistra.fr"
+    astrometry.form.timeout.setValue(300)
+    astrometry.ui.defaultsButton.click()
+    assert astrometry.form.timeout.value() == 120 and astrometry.form.apiKey.text() == "two"  # the key stays
+    assert astrometry.form.remember.isChecked()
 
 
 def test_never_ask_again_shows_here(window: MainWindow) -> None:

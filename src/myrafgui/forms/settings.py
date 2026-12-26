@@ -6,7 +6,8 @@ Windows that show the same setting tell each other when it changes
 (``MainWindow.settings_changed``). A theme and the log's level apply at once,
 the others when they are next used.
 
-The options of a form (its apertures, its clipping...) are set in that form.
+The options of a form (its apertures, its clipping...) are set in that form. How Align,
+Shift and Rotate resample is here too, as they share it.
 The themes themselves are :mod:`myrafgui.settings`.
 """
 
@@ -24,8 +25,9 @@ from PySide6 import QtWidgets
 
 from myrafgui import settings, style
 from myrafgui.forms.base import ToolWindow, field_value, set_field
+from myrafgui.forms.geometry import INTERPOLANT, MATCH_IRAF, ResamplingBox
 from myrafgui.ui.ui_settings import Ui_Settings
-from myrafgui.widgets import NoWheel
+from myrafgui.widgets import NoWheel, align_labels
 from myraflib import _worker, temp
 from myraflib._astrometry import SIMBAD_SERVER, simbad_servers
 from myraflib.config import SETTINGS_FILE, config
@@ -86,6 +88,9 @@ class SettingsWindow(ToolWindow):
                 box.addItem(text, value)
         ui.workers.setMaximum(cpus)
         ui.workers.setSpecialValueText(f"automatic ({_worker.worker_count(0)} of {cpus} CPUs)")
+        self.resampling = ResamplingBox(self)
+        ui.resamplingRow.addWidget(self.resampling)
+        align_labels(ui.fieldsLayout, self.resampling.ui.resamplingLayout)
         ui.folder.setPlaceholderText(tempfile.gettempdir())
         ui.keyHelp.setText(f'<a href="{API_KEY_HELP}">Get a free key</a>')
         ui.keyHelp.setToolTip(API_KEY_HELP)
@@ -101,9 +106,11 @@ class SettingsWindow(ToolWindow):
         self.fields = (
             Field("gui.theme", ui.theme), Field("display.interval", ui.speed), Field("log.level", ui.level, str.upper),
             Field("gui.confirm_in_place", ui.confirm), Field("workers", ui.workers, lambda count: max(0, count)),
-            percent("memory.fraction", ui.memory), Field(FOLDER, ui.folder, stored=usable_folder),
-            Field("temp.auto_clean", ui.autoClean), percent("temp.low_free", ui.lowFree),
-            percent("temp.min_share", ui.minShare), Field(API_KEY, ui.apiKey), Field(SIMBAD_SERVER, ui.server))
+            percent("memory.fraction", ui.memory),
+            *(Field(key, widget) for key, widget in self.resampling.fields().items()),
+            Field(FOLDER, ui.folder, stored=usable_folder), Field("temp.auto_clean", ui.autoClean),
+            percent("temp.low_free", ui.lowFree), percent("temp.min_share", ui.minShare),
+            Field(API_KEY, ui.apiKey), Field(SIMBAD_SERVER, ui.server))
         for field in self.fields:
             self._connect(field)
         NoWheel(self, [field.widget for field in self.fields
@@ -144,6 +151,7 @@ class SettingsWindow(ToolWindow):
             except OverflowError as exc:
                 logger.warning("setting %s not shown: %s (%s)", field.key, stored[field.key], exc)
             field.widget.blockSignals(False)
+        self.resampling.update_fields()
         try:
             self.ui.memoryNote.setText(f"of the free memory: {temp.size_text(temp.budget_bytes())} now")
         except OverflowError:
@@ -171,6 +179,11 @@ class SettingsWindow(ToolWindow):
     def store(self, field: Field) -> None:
         """Store what the user chose in a field; one that is refused goes back to what is stored."""
         widget = field.widget
+        if field.key in (INTERPOLANT, MATCH_IRAF):  # choosing one may have changed the other
+            self.main.store({MATCH_IRAF: self.resampling.ui.matchIraf.isChecked(),
+                             INTERPOLANT: self.resampling.ui.interpolant.currentData()})
+            self.reread()
+            return
         value = widget.currentData() if isinstance(widget, QtWidgets.QComboBox) else field_value(widget)
         if isinstance(widget, QtWidgets.QLineEdit):
             if not widget.isModified():  # only passed through

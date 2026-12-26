@@ -48,7 +48,6 @@ class PhotometryForm(BaseForm):
     """Measure stars; the table opens in a result window."""
 
     title = "Photometry"
-    has_defaults = True
 
     def build(self) -> None:
         self.form = Ui_Photometry()

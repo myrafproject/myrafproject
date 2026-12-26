@@ -14,7 +14,7 @@ from typing import Any
 from astropy.table import Table
 from PySide6 import QtWidgets
 
-from myrafgui.forms.base import BaseForm, Operation, copies_in, read_number
+from myrafgui.forms.base import BaseForm, Operation, copies_in, name_entries, read_number
 from myrafgui.ui.ui_detection import Ui_Detection
 from myrafgui.widgets import align_labels
 
@@ -27,7 +27,6 @@ class DetectionForm(BaseForm):
 
     title = "Detection"
     makes_images = True  # the background's maps
-    has_defaults = True
 
     def build(self) -> None:
         self.form = Ui_Detection()
@@ -35,6 +34,8 @@ class DetectionForm(BaseForm):
         align_labels(self.form.findLayout, self.form.extractLayout, self.form.daofindLayout,
                      self.form.backgroundLayout)
         self.ui.folder.setPlaceholderText("Empty: only a table of the levels")
+        name_entries(self.form.find, ("extract", "daofind", "background"))
+        name_entries(self.form.map, (False, True))  # rms
         self.found = ""  # what the last run looked for
         self.form.find.currentIndexChanged.connect(self._update_fields)
         self.form.deblend.toggled.connect(self._update_fields)
@@ -51,7 +52,8 @@ class DetectionForm(BaseForm):
                    "roundness_low": self.form.roundnessLow, "roundness_high": self.form.roundnessHigh,
                    "exclude_border": self.form.excludeBorder}
         prefix = "operations.photometry.sextractor"
-        return {**{f"{prefix}.extract.{name}": field for name, field in extract.items()},
+        return {f"{prefix}.find": self.form.find, f"{prefix}.background.rms": self.form.map,
+                **{f"{prefix}.extract.{name}": field for name, field in extract.items()},
                 **{f"{prefix}.daofind.{name}": field for name, field in daofind.items()}}
 
     def load_settings(self, read: Callable[[str], Any] | None = None) -> None:
@@ -84,7 +86,7 @@ class DetectionForm(BaseForm):
             paths = chosen[1] if chosen is not None else []
             if {path.resolve() for path in copies_in(folder, paths)} & {path.resolve() for path in paths}:
                 raise ValueError("the maps would replace the images themselves: choose another folder")
-            rms = form.map.currentIndex() == 1
+            rms = form.map.currentData()
             return lambda images, save_to: images.background_map(save_to, **mesh, rms=rms)
 
         def number(field: QtWidgets.QLineEdit, name: str) -> float:

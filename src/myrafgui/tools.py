@@ -85,7 +85,7 @@ GROUPS: dict[str, tuple[Tool, ...]] = {
         Tool("Observatories", "Your observatories",
              lambda window: window.open_once(ObservatoriesWindow, "Observatories", 640, 420)),
         Tool("Settings", "Theme, workers, memory, API key",
-             lambda window: window.open_once(SettingsWindow, "Settings", 560, 580), "Ctrl+,"),
+             lambda window: window.open_once(SettingsWindow, "Settings", 560, 700), "Ctrl+,"),
         Tool("Log", "MYRaf's log", lambda window: window.open_once(LogWindow, "Log", 860, 480)),
     ),
 }

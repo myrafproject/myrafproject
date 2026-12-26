@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Mapping
 from typing import Any
 
-from myrafgui.forms.base import BaseForm, Operation
+from PySide6 import QtWidgets
+
+from myrafgui.forms.base import BaseForm, Operation, name_entries
 from myrafgui.positions import PositionsBox
 from myrafgui.ui.ui_wcs import Ui_Wcs
 from myraflib._astrometry import SIMBAD_SERVER, parse_coords, simbad_servers
-from myraflib.config import config
 from myraflib.errors import CoordinateError
 
 PIXELS, SKYS, SIMBAD = range(3)  # the entries of the list, and their pages
@@ -37,6 +38,7 @@ class WcsForm(BaseForm):
     """Convert between pixels and the sky; the table opens in a result window."""
 
     title = "WCS"
+    shared = (SIMBAD_SERVER,)
 
     def build(self) -> None:
         self.form = Ui_Wcs()
@@ -45,26 +47,17 @@ class WcsForm(BaseForm):
         self.ui.formLayout.setStretchFactor(self.ui.body, 1)  # the lists take the window's free height
         self.positions = PositionsBox(self)
         self.form.positionsLayout.addWidget(self.positions)
-        self.form.server.addItems(simbad_servers())
+        self.form.server.addItems(servers := simbad_servers())
+        name_entries(self.form.server, servers)
         self.form.convert.currentIndexChanged.connect(self._show_page)
-        self.main.settings_changed.connect(self._setting_changed)
 
     def _show_page(self, row: int) -> None:
         self.form.pages.setCurrentIndex(row)
         if row != PIXELS:
             self.positions.finish()
 
-    def load_settings(self, read: Callable[[str], Any] | None = None) -> None:
-        super().load_settings(read)
-        self.form.server.setCurrentText((read or config.get)(SIMBAD_SERVER))  # a name not in the list changes nothing
-
-    def _setting_changed(self, key: str) -> None:
-        """Take a server chosen in the Settings window while the form is open."""
-        if key == SIMBAD_SERVER:
-            self.form.server.setCurrentText(config.get(SIMBAD_SERVER))
-
-    def values(self) -> dict[str, Any]:
-        return {**super().values(), SIMBAD_SERVER: self.form.server.currentText()}
+    def fields(self) -> Mapping[str, QtWidgets.QWidget]:
+        return {SIMBAD_SERVER: self.form.server}
 
     def operation(self) -> Operation:
         self.found = self.form.convert.currentIndex()

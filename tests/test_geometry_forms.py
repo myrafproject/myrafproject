@@ -1,5 +1,6 @@
 """Phase 7d: the geometry forms Shift, Rotate, Crop and Bin, and the resampling options they share."""
 
+import inspect
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,22 @@ pytest.importorskip("PySide6")
 from PySide6 import QtWidgets  # noqa: E402
 
 from myrafgui import app  # noqa: E402
-from myrafgui.forms.geometry import BinForm, CropForm, ResamplingBox, RotateForm, ShiftForm  # noqa: E402
+from myrafgui.forms.align import AlignForm  # noqa: E402
+from myrafgui.forms.geometry import (  # noqa: E402
+    BIN,
+    BOUNDARY,
+    INTERPOLANT,
+    MATCH_IRAF,
+    SHARED,
+    BinForm,
+    CropForm,
+    ResamplingBox,
+    RotateForm,
+    ShiftForm,
+)
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
+from myraflib.config import config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.utils import FAST_INTERPOLANTS, INTERPOLANTS  # noqa: E402
 
@@ -82,15 +96,16 @@ def test_resampling_options(qtbot: Any) -> None:
     qtbot.addWidget(parent)
     box = ResamplingBox(parent)
     names = box.ui.interpolant
+    assert [names.itemData(row) for row in range(names.count())] == list(INTERPOLANTS)
     listed = [names.itemText(row) for row in range(names.count())]
-    assert listed == list(FAST_INTERPOLANTS)
+    assert [name for name in listed if not name.endswith(" (as IRAF)")] == list(FAST_INTERPOLANTS)
     assert box.options() == {"interpolant": "linear", "boundary": "nearest", "constant": 0.0, "match_iraf": False}
     names.setCurrentText("spline3")
     box.ui.matchIraf.setChecked(True)
-    assert [names.itemText(row) for row in range(names.count())] == list(INTERPOLANTS)
+    box.ui.matchIraf.setChecked(False)
     assert names.currentText() == "spline3"  # the choice stays
-    names.setCurrentText("sinc")
-    assert not box.ui.constant.isEnabled()
+    names.setCurrentText("sinc (as IRAF)")
+    assert box.ui.matchIraf.isChecked() and not box.ui.constant.isEnabled()
     box.ui.boundary.setCurrentText("constant")
     box.ui.constant.setText("-5.5")
     assert box.ui.constant.isEnabled()
@@ -102,6 +117,53 @@ def test_resampling_options(qtbot: Any) -> None:
         box.options()
     box.ui.boundary.setCurrentText("wrap")
     assert box.options()["constant"] == 0.0  # not used, so not read
+
+
+def test_the_defaults_are_the_library_s() -> None:
+    """The commands start from these too, whatever the settings are."""
+    for method in (Fits.shift, Fits.rotate, Fits.align):
+        own = inspect.signature(method).parameters
+        assert {key: config.default(key) for key in SHARED} == {
+            key: own[key.rpartition(".")[2]].default for key in SHARED}
+    assert config.default("operations.transform.align.method") == inspect.signature(Fits.align).parameters[
+        "method"].default
+    assert config.default(f"{BIN}.method") == inspect.signature(Fits.bin).parameters["method"].default
+
+
+def test_one_set_of_options_for_all_three(window: MainWindow, qtbot: Any, files: list[Path]) -> None:
+    config.set("operations.transform.align.method", "wcs")
+    shift, rotate = _open(window, "Shift", ShiftForm), _open(window, "Rotate", RotateForm)
+    align = _open(window, "Align", AlignForm)
+    assert align.form.method.currentText() == "WCS"
+    shift.form.xShift.setText("1.5")
+    shift.resampling.ui.interpolant.setCurrentText("poly5 (as IRAF)")
+    shift.resampling.ui.boundary.setCurrentText("constant")
+    shift.resampling.ui.constant.setText("3")
+    chosen = {"interpolant": "poly5", "match_iraf": True, "boundary": "constant", "constant": 3.0}
+    assert rotate.resampling.options() != chosen  # not before Run
+    _run(shift, qtbot)
+    assert [form.resampling.options() for form in (shift, rotate, align)] == [chosen] * 3
+    assert align.form.method.currentText() == "WCS"
+    window.ui.mdi.closeAllSubWindows()
+    qtbot.waitUntil(lambda: not window.ui.mdi.findChildren(RotateForm), timeout=5000)
+    again = _open(window, "Rotate", RotateForm)
+    assert again.resampling.options() == chosen and again.form.angle.text() == ""
+    again.resampling.ui.matchIraf.setChecked(False)  # back to linear
+    again.form.angle.setText("5")
+    _run(again, qtbot)
+    assert config.get(INTERPOLANT) == "linear" and config.get(MATCH_IRAF) is False
+    qtbot.waitUntil(lambda: not window.ui.mdi.findChildren(AlignForm), timeout=5000)
+    assert _open(window, "Align", AlignForm).resampling.options() == {
+        **chosen, "interpolant": "linear", "match_iraf": False}
+
+
+def test_settings_that_do_not_fit(window: MainWindow, caplog: pytest.LogCaptureFixture) -> None:
+    config.set(INTERPOLANT, "sinc")  # with myraf config; IRAF alone has it
+    config.set(BOUNDARY, "mirror")
+    form = _open(window, "Shift", ShiftForm)
+    assert form.resampling.options() == {"interpolant": "sinc", "match_iraf": True, "boundary": "nearest",
+                                         "constant": 0.0}
+    assert f"setting {BOUNDARY} not used: no entry mirror in the list" in caplog.text
 
 
 # ----- Shift and Rotate --------------------------------------------------------------------------
@@ -130,8 +192,7 @@ def test_rotate_to_a_folder(window: MainWindow, qtbot: Any, files: list[Path], t
     assert "Rotate: give the angle" in _messages(window)
     before = _data(files)
     form.form.angle.setText("12.5")
-    form.resampling.ui.matchIraf.setChecked(True)
-    form.resampling.ui.interpolant.setCurrentText("poly3")
+    form.resampling.ui.interpolant.setCurrentText("poly3 (as IRAF)")
     form.ui.folder.setText(str(tmp_path / "out"))
     _run(form, qtbot)
     made = [tmp_path / "out" / path.name for path in files]
@@ -231,6 +292,7 @@ def test_bin(window: MainWindow, qtbot: Any, files: list[Path]) -> None:
     _run(form, qtbot)
     assert _data(files)[0].shape == (10, 10)  # whole numbers are stored as integers: only the values are compared
     assert all(np.array_equal(one, other) for one, other in zip(_data(files), expected, strict=True))
+    assert [config.get(f"{BIN}.{name}") for name in ("x", "y", "method")] == [4, 3, "sum"]
     form.form.x.setValue(2)
     form.form.y.setValue(2)
     _run(form, qtbot)

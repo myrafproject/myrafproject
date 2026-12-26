@@ -231,6 +231,37 @@ def test_shift(form: Any, window: MainWindow, qtbot: Any, files: list[Path], tmp
     assert _run(form, qtbot) is None and "months must be a whole number" in _messages(window)
 
 
+# ----- remembering -----------------------------------------------------------------------------
+
+
+def test_options_are_kept(form: Any, window: MainWindow, qtbot: Any) -> None:
+    ui = form.form
+    ui.write.setChecked(False)
+    ui.location.setEditText("28.76, -17.88, 2396")
+    ui.time.setEditText("DATE-END")
+    ui.airmass.setCurrentIndex(3)
+    ui.scale.setText("500")
+    ui.target.setEditText("RA")  # a keyword of the header, though not a useful one
+    ui.exposure.setEditText("EXPTIME")
+    assert window.store(form.values())
+    ui.target.setEditText("05:41:00 +12:27:00")  # for these images only, as the seconds are
+    ui.exposure.setEditText("600")
+    ui.formula.setCurrentIndex(1)
+    assert _run(form, qtbot) is not None
+    window.ui.mdi.closeAllSubWindows()
+    window.tools["Header calculator"].trigger()
+    again = next(made for made in window.ui.mdi.findChildren(HeaderCalculatorForm) if made is not form)
+    ui = again.form
+    assert (ui.target.currentText(), ui.exposure.currentText()) == ("RA", "EXPTIME")
+    assert (ui.location.currentText(), ui.time.currentText()) == ("28.76, -17.88, 2396", "DATE-END")
+    assert (ui.airmass.currentIndex(), ui.formula.currentIndex()) == (3, 1) and not ui.scale.isEnabled()
+    assert not ui.write.isChecked() and not ui.irafKeys.isEnabled() and not again.ui.outputRow.isEnabled()
+    again.ui.defaultsButton.click()
+    assert ui.target.currentText() == ui.location.currentText() == ui.exposure.currentText() == ""
+    assert ui.write.isChecked() and again.ui.outputRow.isEnabled() and float(ui.scale.text()) == 750
+    qtbot.waitUntil(lambda: not window.jobs.busy(), timeout=10000)
+
+
 # ----- the lists -------------------------------------------------------------------------------
 
 

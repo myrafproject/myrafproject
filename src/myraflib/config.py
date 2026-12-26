@@ -66,7 +66,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "flatcombine": {"method": 0, "clipping": 3, "weight": "mode", "nlow": 1, "nhigh": 1, "nkeep": 1,
                             "lsigma": 3.0, "hsigma": 3.0, "blank": 1.0, "minreplace": 1.0},
         },
-        "transform": {"align": {"maximum_control_point": 50, "detection_sigma": 5.0, "minimum_area": 50}},
+        "transform": {
+            "align": {"maximum_control_point": 50, "detection_sigma": 5.0, "minimum_area": 50, "method": "stars"},
+            # New in v4, as method above. resampling: of the forms Align, Shift and Rotate, one set for all three.
+            "resampling": {"interpolant": "linear", "match_iraf": False, "boundary": "nearest", "constant": 0.0},
+            "bin": {"x": 2, "y": 2, "method": "average"},
+        },
         "ccdproc": {"exposure": "auto", "force": False},
         "photometry": {
             # IRAF's options. kind: v3's choice of back end, which v4 does not have.
@@ -77,6 +82,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "annulus": 10.0, "dannulus": 10.0, "salgorithm": "mode", "calgorithm": "auto", "cbox": 5.0, "epadu": "1",
             "readnoise": 0.0, "fwhm_gauss": False, "track": False,
             "sextractor": {
+                "find": "extract",  # what the Detection form looks for: extract, daofind or background
+                "background": {"rms": False},  # its map: the background, or its RMS
                 # SExtractor's and IRAF's options. sigma: extract's threshold; maximum_area: its fewest pixels (see
                 # RENAMED).
                 "extract": {"sigma": 1.5, "maximum_area": 5.0, "deblend": True, "n_levels": 32, "contrast": 0.005,
@@ -98,6 +105,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         # map_to_sky asks, a name of astroquery.simbad.conf.servers_list
         "wcs": {"astrometry_apikey": "", "save": False, "timeout": 120, "upload_image": False,
                 "simbad_server": "simbad.cds.unistra.fr"},
+        # The header calculator's. An empty text is the library's default; formula: iraf (with scale) or sec z.
+        "timing": {"target": "", "location": "", "time": "", "exposure": "", "west_longitude": False,
+                   "airmass": "effective", "formula": "iraf", "scale": 750.0, "write": True, "iraf_keys": False},
+        "shift_time": {"unit": "s", "key": "", "output_key": ""},
     },
     "workers": 0,  # 0: half the CPUs, at least 1
     "memory": {"fraction": 0.5},  # share of the RAM available when a batch starts
@@ -114,6 +125,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "state": "",  # its docks and toolbars (Qt, base64)
         "tabs": False,  # show the windows of the MDI area as tabs
         "confirm_in_place": True,  # ask before a form changes the files themselves
+        # What a new viewer starts with: a scale of ginga's, how the limits are found, and a colour map of ginga's.
+        "viewer": {"scale": "linear", "limits": "zscale", "color_map": "gray", "invert": False},
     },
 }
 

@@ -418,7 +418,7 @@ def test_right_click_menu_on_either_image(qtbot: Any, pair: list[Path], monkeypa
         widget = view.get_widget()
         qtbot.mouseClick(widget, QtCore.Qt.MouseButton.RightButton, pos=widget.rect().center())
     qtbot.waitUntil(lambda: len(menus) == 2, timeout=5000)
-    assert menus == [["Fit", "Reset view", "Copy position"]] * 2
+    assert menus == [["Fit", "Reset view", "Copy position", "Save picture…"]] * 2
     shown.pointer = (1.0, 2.0)
     shown.copy_position()
     assert QtWidgets.QApplication.clipboard().text() == "1.00 2.00"

@@ -48,10 +48,14 @@ Values between pixels
 Align, Shift and Rotate have to work out values between the pixels.
 
 - *Interpolant* says how. *linear* is a good choice. *spline3* keeps stars sharper, but can leave dark rings around bright
-  ones.
-- *IRAF’s exact pixels* gives the same values as IRAF, and more interpolants to choose from. It is slower.
+  ones. Some, such as *sinc (as IRAF)*, exist only as IRAF has them: choosing one also ticks the next option.
+- *As IRAF (exact pixels, slower)* works them out as IRAF’s ``imshift``, ``rotate`` and ``geotran`` do.
 - *Boundary* says what goes where the image had no pixels: the *nearest* pixel at the edge, a *constant*, or the image
   mirrored (*reflect*) or repeated (*wrap*).
+
+The three tools share these options: what you use in one is there in the others the next time. They are also in
+:ref:`Settings <tool-settings>`. The commands do not follow them, so that a script gives the same pixels everywhere: there,
+IRAF’s pixels need ``--match-iraf``.
 
 .. _tool-crop:
 

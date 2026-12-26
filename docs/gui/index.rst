@@ -50,8 +50,8 @@ Using a tool
 #. Select the files in the list, or a group for all of its files.
 #. Open the tool from its menu. The line at the bottom of its window says what it will work on, for example "applies to 4
    file(s)". It follows the list, so you can still change the selection.
-#. Set the options. Keep the mouse on one for a moment to read what it does. Many tools have :guilabel:`Defaults`, which
-   puts all options back.
+#. Set the options. Keep the mouse on one for a moment to read what it does. Tools that remember their options have
+   :guilabel:`Defaults`, which puts them back.
 #. Press :guilabel:`Run`.
 
 .. important::
@@ -64,8 +64,10 @@ Using a tool
 What a tool measures opens as a table, which :doc:`tables` describes.
 
 You can go on working while a tool runs. The bar at the bottom shows how far it is, and :guilabel:`Cancel` there stops it;
-the files that are finished are kept. Tools run one after the other: if you start a second one, it waits. Most tools
-remember their options for the next time.
+the files that are finished are kept. Tools run one after the other: if you start a second one, it waits.
+
+Tools remember their options for the next time, once you have pressed :guilabel:`Run`. They do not remember what belongs to
+one set of images: a shift, an angle, the part to crop, the master images, the positions.
 
 While files are imported or grouped, or their headers are changed, a small window with :guilabel:`Cancel` stays in front
 until that is done. If it has to wait for a tool that is running, it says so, and you can go on working.

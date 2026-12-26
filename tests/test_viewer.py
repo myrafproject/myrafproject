@@ -805,7 +805,7 @@ def test_right_click_opens_the_menu_but_a_drag_does_not(qtbot: Any, solved: Path
     settings = shown.canvas.get_settings()
     QTest.mouseClick(widget, right, pos=centre)
     qtbot.waitUntil(lambda: len(menus) == 1, timeout=5000)
-    assert [action.text() for action in menus[0]] == ["Fit", "Reset view", "Copy position"]
+    assert [action.text() for action in menus[0]] == ["Fit", "Reset view", "Copy position", "Save picture…"]
     assert (settings.get("contrast"), settings.get("brightness")) == (0.5, 0.5)
     menus[0][2].trigger()
     x, y, ra, dec = QtWidgets.QApplication.clipboard().text().split()

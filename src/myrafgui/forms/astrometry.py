@@ -56,18 +56,19 @@ class AstrometryForm(BaseForm):
         return {"edit.wcs.timeout": self.form.timeout, "edit.wcs.upload_image": self.form.uploadImage}
 
     def load_settings(self, read: Callable[[str], Any] | None = None) -> None:
-        read = read or config.get
+        """Fill the fields; "Defaults" leaves the key, as in the Settings window."""
         super().load_settings(read)
-        self._load_key(read)
+        if read is None:
+            self._load_key()
 
-    def _load_key(self, read: Callable[[str], Any]) -> None:
-        self.form.apiKey.setText(read(KEY))
-        self.form.remember.setChecked(bool(read(KEY) or read(REMEMBER)))  # a key set by the CLI is kept too
+    def _load_key(self) -> None:
+        self.form.apiKey.setText(config.get(KEY))
+        self.form.remember.setChecked(bool(config.get(KEY) or config.get(REMEMBER)))  # a key set by the CLI is kept too
 
     def _setting_changed(self, key: str) -> None:
         """Take a key given in the Settings window while the form is open."""
         if key == KEY:
-            self._load_key(config.get)
+            self._load_key()
 
     def values(self) -> dict[str, Any]:
         """Return the options, and the key only when it is to be remembered."""

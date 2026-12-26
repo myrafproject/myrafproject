@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import bisect
-from collections.abc import Callable, Sequence
-from typing import Any, cast
+import re
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import style
 from myrafgui.jobs import Job, JobFunction, Jobs
+
+if TYPE_CHECKING:
+    from myrafgui.main_window import MainWindow
 
 
 def align_labels(*layouts: QtWidgets.QFormLayout) -> None:
@@ -20,6 +25,31 @@ def align_labels(*layouts: QtWidgets.QFormLayout) -> None:
     width = max(label.sizeHint().width() for label in labels)
     for label in labels:
         label.setMinimumWidth(width)
+
+
+def ask_where(window: MainWindow, parent: QtWidgets.QWidget, heading: str, title: str,
+              formats: Mapping[str, str]) -> Path | None:
+    """Ask for the file to write; return ``None`` when there is none to be written.
+
+    ``title`` is what it is suggested to be called. ``formats`` says what an extension stands for, the usual one
+    first; a name without one of them gets that of the format chosen.
+    """
+    usual = next(iter(formats))
+    extensions: dict[str, list[str]] = {}
+    for extension, text in formats.items():
+        extensions.setdefault(text, []).append(extension)
+    filters = {f"{text} ({' '.join(f'*{name}' for name in names)})": names[0] for text, names in extensions.items()}
+    suggested = re.sub(r"[^\w.-]+", "_", title).strip("_") + usual
+    name, chosen = QtWidgets.QFileDialog.getSaveFileName(parent, heading, suggested, ";;".join(filters))
+    if not name:
+        return None
+    path = Path(name)
+    if path.suffix.lower() not in formats:
+        path = path.with_name(path.name + filters.get(chosen, usual))
+        if path.exists():  # the dialog asked about the name typed, not about this one
+            window.show_message(f"Not saved: {path.name} exists; choose it to replace it", error=True)
+            return None
+    return path
 
 
 def search_list(box: QtWidgets.QComboBox) -> None:

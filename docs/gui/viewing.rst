@@ -52,6 +52,8 @@ Brightness and colours
 
 The bar under the image shows which colour a value has.
 
+The next image window starts with the scale, the limits and the colours you chose last. Those that are open keep theirs.
+
 .. _frames:
 
 Several images as frames
@@ -85,5 +87,15 @@ the other. The mouse is shown on both, and *Value* has both values and their dif
 
 The images are compared pixel by pixel. If the stars are not at the same place in both, :ref:`align <tool-align>` them
 first.
+
+.. _save-picture:
+
+Saving a picture
+----------------
+
+:menuselection:`View --> Save picture…` writes what the image window shows to a PNG, JPEG or PDF file: the same part of the
+image, with its colours and with the marks on it. :kbd:`Ctrl+S` and a right click on the image do the same. The picture has as
+many pixels as the image has on your screen, so make the window larger for a larger picture. From two images side by side you
+get one picture, with their names above them.
 
 On the command line, :doc:`/cli/show` opens an image in a window, or draws it to a file.

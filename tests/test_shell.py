@@ -476,7 +476,8 @@ def test_errors_are_in_the_words_of_the_window(window: MainWindow, tmp_path: Pat
     corrected = said(Checker.not_corrected, {"FLATCOR": "done"}, "FLATCOR", "flat", False)
     assert corrected == ("the image is already flat corrected (FLATCOR = 'done'); "
                          "tick “Correct again” to correct it again")
-    assert said(Checker.resampling, "sinc", "wrap", False).endswith("'spline3', or tick “IRAF’s exact pixels”")
+    assert said(Checker.resampling, "sinc", "wrap", False).endswith(
+        "'spline3', or tick “As IRAF (exact pixels, slower)”")
     assert said(Fits.from_path(packed).hedit, "A", 1) == (
         f"{packed.name}: a bzip2 file cannot be edited in place; write a copy")
     images = FitsArray([Fits.from_path(packed)])

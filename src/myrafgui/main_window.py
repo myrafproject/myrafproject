@@ -14,7 +14,7 @@ from typing import Any, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from myrafgui import settings, style
+from myrafgui import picture, settings, style
 from myrafgui.app import apply_log_level
 from myrafgui.compare import CompareViewer
 from myrafgui.filetree import FileTree
@@ -31,7 +31,7 @@ from myrafgui.titles import MaximisedButtons, SubWindow
 from myrafgui.tools import GROUPS, Tool
 from myrafgui.ui.ui_main_window import Ui_MainWindow
 from myrafgui.viewer import Viewer
-from myrafgui.widgets import Toaster
+from myrafgui.widgets import Toaster, ask_where
 from myraflib import temp, version_string
 from myraflib.config import config
 from myraflib.errors import ConfigError
@@ -39,6 +39,7 @@ from myraflib.errors import ConfigError
 logger = logging.getLogger(__name__)
 
 Window = TypeVar("Window", bound=QtWidgets.QWidget)
+AnyViewer = TypeVar("AnyViewer", bound=Viewer)
 
 
 def icon() -> QtGui.QIcon:
@@ -108,9 +109,10 @@ class MainWindow(QtWidgets.QMainWindow):
             self.group_buttons[group] = button
         self._draw_icons()
         ui.menuEdit.addActions([files.rename_action, files.merge_action, files.group_by_action, files.remove_action])
-        ui.menuView.insertActions(ui.actionFullScreen, [files.display_action, files.compare_action])
+        ui.menuView.insertActions(ui.actionSavePicture, [files.display_action, files.compare_action])
         ui.menuView.insertAction(ui.actionFullScreen, ui.toolPanel.toggleViewAction())
         ui.actionQuit.triggered.connect(lambda checked=False: self.close())
+        ui.actionSavePicture.triggered.connect(lambda checked=False: self.save_picture())
         ui.actionFullScreen.toggled.connect(self._full_screen)
         ui.actionTile.triggered.connect(lambda checked=False: self.tile())
         ui.actionCascade.triggered.connect(lambda checked=False: self.cascade())
@@ -198,10 +200,7 @@ class MainWindow(QtWidgets.QMainWindow):
             viewer.set_frames(paths)
             active.setWindowTitle(title)
             return viewer
-        viewer = Viewer(paths)
-        viewer.show_layers(self.layers)
-        viewer.cursor_moved.connect(self.status.show_cursor)
-        viewer.value_changed.connect(self.status.show_value)
+        viewer = self._connected(Viewer(paths))
         frame = self.style().pixelMetric(QtWidgets.QStyle.PixelMetric.PM_MdiSubWindowFrameWidth)
         width = max(640, viewer.sizeHint().width() + 2 * frame)  # with a large font, its parts need more
         self.add_window(viewer, title, width, 860)  # tall enough for a square image under the info and buttons
@@ -209,12 +208,40 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def compare(self, first: str | Path, second: str | Path) -> CompareViewer:
         """Show two files side by side in a new window."""
-        viewer = CompareViewer(first, second)
+        viewer = self._connected(CompareViewer(first, second))
+        self.add_window(viewer, viewer.windowTitle(), 960, 720)
+        return viewer
+
+    def _connected(self, viewer: AnyViewer) -> AnyViewer:
+        """Return the new ``viewer``, with the marks of the tables and a line to the status bar and the settings."""
         viewer.show_layers(self.layers)
         viewer.cursor_moved.connect(self.status.show_cursor)
         viewer.value_changed.connect(self.status.show_value)
-        self.add_window(viewer, viewer.windowTitle(), 960, 720)
+        viewer.chosen.connect(lambda key, value: self.store({key: value}))
+        viewer.save_requested.connect(lambda: self.save_picture(viewer))
         return viewer
+
+    def save_picture(self, viewer: Viewer | None = None) -> Path | None:
+        """Ask for a file and write what ``viewer`` shows (default: the one used last); return the file, if any."""
+        viewer = viewer or self.last_viewer()
+        if viewer is None:
+            self.show_message("Save picture: open an image first", error=True)
+            return None
+        try:
+            shown = viewer.picture()
+        except ValueError as exc:
+            self.show_error("Save picture", exc)
+            return None
+        path = ask_where(self, viewer, "Save picture", viewer.picture_name(), picture.FORMATS)
+        if path is None:
+            return None
+        try:
+            picture.write(shown, path, viewer.windowTitle() or path.stem)
+        except OSError as exc:
+            self.show_error("The picture cannot be saved", exc)
+            return None
+        self.show_message(f"Saved {path.name}")
+        return path
 
     def last_viewer(self) -> Viewer | None:
         """Return the viewer used last, or ``None`` when none is open."""

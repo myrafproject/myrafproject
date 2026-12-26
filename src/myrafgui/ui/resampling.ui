@@ -34,17 +34,17 @@
       </sizepolicy>
      </property>
      <property name="toolTip">
-      <string>How values between pixels are found; poly3, poly5, sinc, lsinc and drizzle need IRAF’s exact pixels</string>
+      <string>How values between pixels are found; poly3, poly5, sinc, lsinc and drizzle work only as IRAF</string>
      </property>
     </widget>
    </item>
    <item row="1" column="1">
     <widget class="QCheckBox" name="matchIraf">
      <property name="text">
-      <string>IRAF’s exact pixels</string>
+      <string>As IRAF (exact pixels, slower)</string>
      </property>
      <property name="toolTip">
-      <string>Compute the pixels exactly as IRAF does; slower</string>
+      <string>Compute the pixels as IRAF’s imshift, rotate and geotran do</string>
      </property>
     </widget>
    </item>

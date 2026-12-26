@@ -139,16 +139,27 @@ class Ui_Settings(object):
 
         self.fieldsLayout.setLayout(7, QFormLayout.ItemRole.FieldRole, self.memoryLayout)
 
+        self.resamplingHeading = QLabel(Settings)
+        self.resamplingHeading.setObjectName(u"resamplingHeading")
+        self.resamplingHeading.setFont(font)
+
+        self.fieldsLayout.setWidget(8, QFormLayout.ItemRole.SpanningRole, self.resamplingHeading)
+
+        self.resamplingRow = QVBoxLayout()
+        self.resamplingRow.setObjectName(u"resamplingRow")
+
+        self.fieldsLayout.setLayout(9, QFormLayout.ItemRole.SpanningRole, self.resamplingRow)
+
         self.tempHeading = QLabel(Settings)
         self.tempHeading.setObjectName(u"tempHeading")
         self.tempHeading.setFont(font)
 
-        self.fieldsLayout.setWidget(8, QFormLayout.ItemRole.SpanningRole, self.tempHeading)
+        self.fieldsLayout.setWidget(10, QFormLayout.ItemRole.SpanningRole, self.tempHeading)
 
         self.folderLabel = QLabel(Settings)
         self.folderLabel.setObjectName(u"folderLabel")
 
-        self.fieldsLayout.setWidget(9, QFormLayout.ItemRole.LabelRole, self.folderLabel)
+        self.fieldsLayout.setWidget(11, QFormLayout.ItemRole.LabelRole, self.folderLabel)
 
         self.folderLayout = QHBoxLayout()
         self.folderLayout.setObjectName(u"folderLayout")
@@ -163,17 +174,17 @@ class Ui_Settings(object):
         self.folderLayout.addWidget(self.browseButton)
 
 
-        self.fieldsLayout.setLayout(9, QFormLayout.ItemRole.FieldRole, self.folderLayout)
+        self.fieldsLayout.setLayout(11, QFormLayout.ItemRole.FieldRole, self.folderLayout)
 
         self.autoClean = QCheckBox(Settings)
         self.autoClean.setObjectName(u"autoClean")
 
-        self.fieldsLayout.setWidget(10, QFormLayout.ItemRole.FieldRole, self.autoClean)
+        self.fieldsLayout.setWidget(12, QFormLayout.ItemRole.FieldRole, self.autoClean)
 
         self.noticeLabel = QLabel(Settings)
         self.noticeLabel.setObjectName(u"noticeLabel")
 
-        self.fieldsLayout.setWidget(11, QFormLayout.ItemRole.LabelRole, self.noticeLabel)
+        self.fieldsLayout.setWidget(13, QFormLayout.ItemRole.LabelRole, self.noticeLabel)
 
         self.noticeLayout = QHBoxLayout()
         self.noticeLayout.setObjectName(u"noticeLayout")
@@ -212,18 +223,18 @@ class Ui_Settings(object):
         self.noticeLayout.addItem(self.noticeSpacer)
 
 
-        self.fieldsLayout.setLayout(11, QFormLayout.ItemRole.FieldRole, self.noticeLayout)
+        self.fieldsLayout.setLayout(13, QFormLayout.ItemRole.FieldRole, self.noticeLayout)
 
         self.onlineHeading = QLabel(Settings)
         self.onlineHeading.setObjectName(u"onlineHeading")
         self.onlineHeading.setFont(font)
 
-        self.fieldsLayout.setWidget(12, QFormLayout.ItemRole.SpanningRole, self.onlineHeading)
+        self.fieldsLayout.setWidget(14, QFormLayout.ItemRole.SpanningRole, self.onlineHeading)
 
         self.apiKeyLabel = QLabel(Settings)
         self.apiKeyLabel.setObjectName(u"apiKeyLabel")
 
-        self.fieldsLayout.setWidget(13, QFormLayout.ItemRole.LabelRole, self.apiKeyLabel)
+        self.fieldsLayout.setWidget(15, QFormLayout.ItemRole.LabelRole, self.apiKeyLabel)
 
         self.apiKeyLayout = QHBoxLayout()
         self.apiKeyLayout.setObjectName(u"apiKeyLayout")
@@ -245,19 +256,19 @@ class Ui_Settings(object):
         self.apiKeyLayout.addWidget(self.keyHelp)
 
 
-        self.fieldsLayout.setLayout(13, QFormLayout.ItemRole.FieldRole, self.apiKeyLayout)
+        self.fieldsLayout.setLayout(15, QFormLayout.ItemRole.FieldRole, self.apiKeyLayout)
 
         self.serverLabel = QLabel(Settings)
         self.serverLabel.setObjectName(u"serverLabel")
 
-        self.fieldsLayout.setWidget(14, QFormLayout.ItemRole.LabelRole, self.serverLabel)
+        self.fieldsLayout.setWidget(16, QFormLayout.ItemRole.LabelRole, self.serverLabel)
 
         self.server = QComboBox(Settings)
         self.server.setObjectName(u"server")
         sizePolicy.setHeightForWidth(self.server.sizePolicy().hasHeightForWidth())
         self.server.setSizePolicy(sizePolicy)
 
-        self.fieldsLayout.setWidget(14, QFormLayout.ItemRole.FieldRole, self.server)
+        self.fieldsLayout.setWidget(16, QFormLayout.ItemRole.FieldRole, self.server)
 
 
         self.settingsLayout.addLayout(self.fieldsLayout)
@@ -330,6 +341,7 @@ class Ui_Settings(object):
         self.memory.setToolTip(QCoreApplication.translate("Settings", u"Results larger than this go to temporary files", None))
 #endif // QT_CONFIG(tooltip)
         self.memory.setSuffix(QCoreApplication.translate("Settings", u" %", None))
+        self.resamplingHeading.setText(QCoreApplication.translate("Settings", u"Align, Shift and Rotate", None))
         self.tempHeading.setText(QCoreApplication.translate("Settings", u"Temporary files", None))
         self.folderLabel.setText(QCoreApplication.translate("Settings", u"Folder", None))
 #if QT_CONFIG(tooltip)

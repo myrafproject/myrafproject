@@ -21,7 +21,7 @@ from myraflib import _readers, temp
 from myraflib.config import config
 from myraflib.errors import Cancelled, FileFormatError, OverwriteError
 from myraflib.fits import Fits
-from myraflib.fitsarray import FitsArray, _stem, frame_names, picture_names
+from myraflib.fitsarray import FitsArray, file_stem, frame_names, picture_names
 
 MTIME = Time("2026-03-04T05:06:07", scale="utc")
 
@@ -338,5 +338,5 @@ def test_no_frames(video: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_stem() -> None:
-    assert _stem(Path("a.fits.gz")) == "a" and _stem(Path("m.mp4")) == "m"
-    assert _stem(Path("my.data.fits")) == "my.data" and _stem(Path("plain")) == "plain"
+    assert file_stem(Path("a.fits.gz")) == "a" and file_stem(Path("m.mp4")) == "m"
+    assert file_stem(Path("my.data.fits")) == "my.data" and file_stem(Path("plain")) == "plain"

@@ -14,7 +14,8 @@
   headers (``set_timing``); or a header time moved into another keyword
   (``shift_time``). An empty field means the default it shows in grey. The
   lists offer keywords of the file last clicked, and observatories (the user's
-  own are kept in Tools → Observatories).
+  own are kept in Tools → Observatories). The options are kept, but a target and
+  an exposure only as keywords: others would give wrong times for other images.
 
 Header and Hselect only read. Editing headers is the Hedit window's (:mod:`myrafgui.hedit`).
 """
@@ -23,7 +24,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -31,7 +32,7 @@ from astropy.table import QTable
 from PySide6 import QtCore, QtWidgets
 
 from myrafgui import style
-from myrafgui.forms.base import BaseForm, Operation, read_number
+from myrafgui.forms.base import BaseForm, Operation, name_entries, read_number
 from myrafgui.forms.observatories import read_sites
 from myrafgui.hedit import Cards, read_cards, show_value
 from myrafgui.keywords import KeywordPicker
@@ -51,6 +52,8 @@ logger = logging.getLogger(__name__)
 
 TIME, EXPOSURE = "DATE-OBS", "EXPTIME"  # the library's default keywords
 UNITS = ("s", "min", "h", "d", "month", "year")  # in the order of the form's list
+FORMULAS = ("iraf", "sec z")  # the same, by the names in the settings
+CALCULATOR, MOVED = "edit.timing", "edit.shift_time"
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -197,6 +200,9 @@ class HeaderCalculatorForm(BaseForm):
         style.set_role(self.form.note, "dim")
         self.table: QTable | None = None  # the values of the last run
         self.output_key = ""  # what the last run wrote a moved time to
+        for names_of, names in ((self.form.airmass, AIRMASS_TYPES), (self.form.formula, FORMULAS),
+                                (self.form.unit, UNITS)):
+            name_entries(names_of, names)
         for box in (self.form.target, self.form.location, self.form.time, self.form.exposure, self.form.shiftKey):
             search_list(box)
         for box, default in ((self.form.target, "from the header: RA and DEC, else OBJECT"),
@@ -216,6 +222,29 @@ class HeaderCalculatorForm(BaseForm):
         self.main.observatories_changed.connect(self._offer_places)
         self.main.jobs.submit("Reading observatory names", read_sites, on_result=self._sites_read)
         self._update_fields()
+
+    # ----- settings -----------------------------------------------------------
+
+    def fields(self) -> Mapping[str, QtWidgets.QWidget]:
+        form = self.form
+        timing = {"target": form.target, "location": form.location, "time": form.time, "exposure": form.exposure,
+                  "west_longitude": form.westLongitude, "airmass": form.airmass, "formula": form.formula,
+                  "scale": form.scale, "write": form.write, "iraf_keys": form.irafKeys}
+        moved = {"unit": form.unit, "key": form.shiftKey, "output_key": form.outputKey}
+        return {**{f"{CALCULATOR}.{name}": field for name, field in timing.items()},
+                **{f"{MOVED}.{name}": field for name, field in moved.items()}}
+
+    def values(self) -> dict[str, Any]:
+        """Return the options without what is true for one set of images only: a target's name, or seconds."""
+        values = super().values()
+        target, exposure = (self.form.target.currentText().strip().upper(), self.form.exposure.currentText().strip())
+        if target and target not in self.header.cards:
+            del values[f"{CALCULATOR}.target"]
+        if exposure and not isinstance(Fixer.text_value(exposure), str):
+            del values[f"{CALCULATOR}.exposure"]
+        return values
+
+    # ----- fields -------------------------------------------------------------
 
     def writes(self) -> bool:
         return self.form.shift.isChecked() or self.form.write.isChecked()
@@ -257,7 +286,7 @@ class HeaderCalculatorForm(BaseForm):
 
     def _shift(self) -> Operation:
         amount = read_number(self.form.amount.text().strip(), "amount")
-        unit = UNITS[self.form.unit.currentIndex()]
+        unit = self.form.unit.currentData()
         key = self.form.shiftKey.currentText().strip().upper() or TIME
         output_key = self.output_key = self.form.outputKey.text().strip().upper() or KEYS["time"]
         return lambda images, save_to: images.shift_time(amount, unit, key=key, output_key=output_key,
@@ -273,7 +302,7 @@ class HeaderCalculatorForm(BaseForm):
             "time": "mid" if time in ("", "MID") else time,
             "exposure": Fixer.text_value(self.form.exposure.currentText().strip() or EXPOSURE),
             "west_longitude": self.form.westLongitude.isChecked(),
-            "airmass": AIRMASS_TYPES[self.form.airmass.currentIndex()],
+            "airmass": self.form.airmass.currentData(),
             "scale": (read_number(self.form.scale.text().strip(), "scale height")
                       if self.form.formula.currentIndex() == 0 else None),
         }

@@ -193,6 +193,8 @@ def test_default_options_are_the_library_s() -> None:
 
     prefix = "operations.photometry.sextractor."
     options = {key.removeprefix(prefix): config.default(key) for key in config.keys() if key.startswith(prefix)}
+    assert options.pop("find") == "extract"
+    assert options.pop("background.rms") is inspect.signature(Fits.background_map).parameters["rms"].default
     assert len(options) == 17
     extract = {name: each.default for name, each in inspect.signature(Fits.extract).parameters.items()}
     daofind = {name: each.default for name, each in inspect.signature(Fits.daofind).parameters.items()}

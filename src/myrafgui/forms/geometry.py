@@ -5,15 +5,18 @@
 - Crop (``crop``) keeps a rectangle, drawn on an image or typed: the fields
   and the rectangle on the image always show the same thing.
 - Bin (``bin``) joins blocks of pixels into one.
+
+The shift, the angle and the rectangle belong to one set of images, and are not kept.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from PySide6 import QtWidgets
 
-from myrafgui.forms.base import BaseForm, Operation, read_number
+from myrafgui.forms.base import BaseForm, Operation, name_entries, read_number
 from myrafgui.picking import PickButton, RectanglePicker
 from myrafgui.ui.ui_bin import Ui_Bin
 from myrafgui.ui.ui_crop import Ui_Crop
@@ -25,34 +28,57 @@ from myraflib._geometry import BIN_METHODS
 from myraflib.utils import BOUNDARIES, FAST_INTERPOLANTS, INTERPOLANTS
 
 
+RESAMPLING = "operations.transform.resampling"
+INTERPOLANT, MATCH_IRAF, BOUNDARY, CONSTANT = (f"{RESAMPLING}.{name}" for name in (
+    "interpolant", "match_iraf", "boundary", "constant"))
+SHARED = (MATCH_IRAF, INTERPOLANT, BOUNDARY, CONSTANT)
+BIN = "operations.transform.bin"
+
+
 class ResamplingBox(QtWidgets.QWidget):
-    """The options of every operation that resamples: interpolant, IRAF's exact pixels, and pixels from outside."""
+    """The options of every operation that resamples: interpolant, as IRAF or not, and pixels from outside.
+
+    Align, Shift, Rotate and the Settings window have one, all for the same settings. Some interpolants there are
+    only as IRAF has them: choosing one ticks that box, and without the tick it goes back to linear.
+    """
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
         self.ui = Ui_Resampling()
         self.ui.setupUi(self)
+        self.ui.interpolant.addItems([name if name in FAST_INTERPOLANTS else f"{name} (as IRAF)"
+                                      for name in INTERPOLANTS])
+        name_entries(self.ui.interpolant, INTERPOLANTS)
         self.ui.boundary.addItems(BOUNDARIES)
-        self.ui.matchIraf.toggled.connect(self._offer)
-        self.ui.boundary.currentTextChanged.connect(self._boundary_changed)
-        self._offer(False)
-        self._boundary_changed(self.ui.boundary.currentText())
+        name_entries(self.ui.boundary, BOUNDARIES)
+        self.ui.interpolant.currentIndexChanged.connect(self.update_fields)
+        self.ui.boundary.currentIndexChanged.connect(self.update_fields)
+        self.ui.matchIraf.toggled.connect(self._iraf_toggled)
+        self.ui.interpolant.setCurrentText("linear")
+        self.update_fields()
 
-    def _offer(self, iraf: bool) -> None:
-        """List the interpolants there are; one that needs IRAF's pixels goes back to linear without them."""
-        names = INTERPOLANTS if iraf else FAST_INTERPOLANTS
-        chosen = self.ui.interpolant.currentText()
-        self.ui.interpolant.clear()
-        self.ui.interpolant.addItems(names)
-        self.ui.interpolant.setCurrentText(chosen if chosen in names else "linear")
+    def fields(self) -> dict[str, QtWidgets.QWidget]:
+        """Return the fields by setting key; the tick comes first, as it may change the interpolant."""
+        return {MATCH_IRAF: self.ui.matchIraf, INTERPOLANT: self.ui.interpolant, BOUNDARY: self.ui.boundary,
+                CONSTANT: self.ui.constant}
 
-    def _boundary_changed(self, name: str) -> None:
-        self.ui.constant.setEnabled(name == "constant")
+    def _iraf_needed(self) -> bool:
+        return self.ui.interpolant.currentData() not in (None, *FAST_INTERPOLANTS)
+
+    def _iraf_toggled(self, on: bool) -> None:
+        if not on and self._iraf_needed():
+            self.ui.interpolant.setCurrentText("linear")
+
+    def update_fields(self) -> None:
+        """Tick "As IRAF" for an interpolant that needs it, and enable the constant only while it is used."""
+        if self._iraf_needed():
+            self.ui.matchIraf.setChecked(True)
+        self.ui.constant.setEnabled(self.ui.boundary.currentData() == "constant")
 
     def options(self) -> dict[str, Any]:
         """Return the options as ``shift``, ``rotate`` and ``align`` take them; raise ``ValueError`` to refuse."""
-        boundary = self.ui.boundary.currentText()
-        return {"interpolant": self.ui.interpolant.currentText(), "boundary": boundary,
+        boundary = self.ui.boundary.currentData()
+        return {"interpolant": self.ui.interpolant.currentData(), "boundary": boundary,
                 "constant": read_number(self.ui.constant.text().strip(), "constant") if boundary == "constant" else 0.0,
                 "match_iraf": self.ui.matchIraf.isChecked()}
 
@@ -62,6 +88,7 @@ class ShiftForm(BaseForm):
 
     title = "Shift"
     makes_images = True
+    shared = SHARED
 
     def build(self) -> None:
         self.form = Ui_Shift()
@@ -69,6 +96,9 @@ class ShiftForm(BaseForm):
         self.resampling = ResamplingBox(self)
         self.form.boxLayout.addWidget(self.resampling)
         align_labels(self.form.shiftLayout, self.resampling.ui.resamplingLayout)
+
+    def fields(self) -> Mapping[str, QtWidgets.QWidget]:
+        return self.resampling.fields()
 
     def operation(self) -> Operation:
         x_shift = read_number(self.form.xShift.text().strip() or "0", "x shift")
@@ -84,6 +114,7 @@ class RotateForm(BaseForm):
 
     title = "Rotate"
     makes_images = True
+    shared = SHARED
 
     def build(self) -> None:
         self.form = Ui_Rotate()
@@ -91,6 +122,9 @@ class RotateForm(BaseForm):
         self.resampling = ResamplingBox(self)
         self.form.boxLayout.addWidget(self.resampling)
         align_labels(self.form.rotateLayout, self.resampling.ui.resamplingLayout)
+
+    def fields(self) -> Mapping[str, QtWidgets.QWidget]:
+        return self.resampling.fields()
 
     def operation(self) -> Operation:
         angle, options = read_number(self.form.angle.text().strip(), "angle"), self.resampling.options()
@@ -152,9 +186,13 @@ class BinForm(BaseForm):
         self.form = Ui_Bin()
         self.form.setupUi(self.ui.body)
         self.form.method.addItems(BIN_METHODS)
+        name_entries(self.form.method, BIN_METHODS)
+
+    def fields(self) -> Mapping[str, QtWidgets.QWidget]:
+        return {f"{BIN}.x": self.form.x, f"{BIN}.y": self.form.y, f"{BIN}.method": self.form.method}
 
     def operation(self) -> Operation:
-        x, y, method = self.form.x.value(), self.form.y.value(), self.form.method.currentText()
+        x, y, method = self.form.x.value(), self.form.y.value(), self.form.method.currentData()
         if x == y == 1:
             raise ValueError("1 along x and y changes nothing")
         return lambda images, save_to: images.bin(x if x == y else (x, y), method, save_to=save_to)

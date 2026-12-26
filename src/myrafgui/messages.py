@@ -7,7 +7,7 @@ from myraflib.utils import Fixer
 WORDS = {  # what the library tells a script to do, and what to do in the window instead
     "; pass overwrite=True to replace it": "",  # a tool asks before it replaces a file
     "pass force=True": "tick “Correct again”",
-    "match_iraf=True": "tick “IRAF’s exact pixels”",
+    "match_iraf=True": "tick “As IRAF (exact pixels, slower)”",
     " (save_to=...)": "",
     " with save_to": "",
 }

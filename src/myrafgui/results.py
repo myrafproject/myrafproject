@@ -33,6 +33,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from myrafgui import style
 from myrafgui.marks import TableMarks, position_columns
 from myrafgui.ui.ui_results import Ui_Results
+from myrafgui.widgets import ask_where
 from myraflib.utils import Fixer
 
 if TYPE_CHECKING:
@@ -257,17 +258,9 @@ class TableModel(QtCore.QAbstractTableModel):
 def export_table(window: MainWindow, parent: QtWidgets.QWidget, model: TableModel, title: str,
                  heading: str = "Export") -> Path | None:
     """Ask for a file and write ``model``'s rows to it; return the file, or ``None`` when nothing was written."""
-    filters = {f"{text} (*{extension})": extension for extension, (text, _) in FORMATS.items()}
-    suggested = re.sub(r"[^\w.-]+", "_", title).strip("_") + ".ecsv"
-    name, chosen = QtWidgets.QFileDialog.getSaveFileName(parent, heading, suggested, ";;".join(filters))
-    if not name:
+    path = ask_where(window, parent, heading, title, {extension: text for extension, (text, _) in FORMATS.items()})
+    if path is None:
         return None
-    path = Path(name)
-    if path.suffix.lower() not in FORMATS:
-        path = path.with_name(path.name + filters.get(chosen, ".ecsv"))
-        if path.exists():  # the dialog asked about the name typed, not about this one
-            window.show_message(f"Not exported: {path.name} exists; choose it to replace it", error=True)
-            return None
     try:
         model.write(path)
     except Exception as exc:

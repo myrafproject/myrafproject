@@ -33,7 +33,7 @@ from myraflib.utils import Checker
 logger = logging.getLogger(__name__)
 
 
-def _stem(path: Path) -> str:
+def file_stem(path: Path) -> str:
     """Return a file's name without its extensions (``a.fits.gz`` gives ``a``, ``m.mp4`` gives ``m``)."""
     name = path.name
     for suffix in (".gz", ".bz2", ".fz"):
@@ -47,12 +47,12 @@ def _frame_name(stem: str, index: int) -> str:
 
 def frame_names(path: str | Path, count: int) -> list[str]:
     """Return the file names of the first ``count`` frames or planes of ``path``: ``<name>_00000.fits``, ..."""
-    return [_frame_name(_stem(Path(path)), index) for index in range(count)]
+    return [_frame_name(file_stem(Path(path)), index) for index in range(count)]
 
 
 def picture_names(paths: Sequence[str | Path]) -> list[str]:
     """Return the file names of the FITS images made from pictures: ``<name>.fits``."""
-    return [f"{_stem(Path(path))}.fits" for path in paths]
+    return [f"{file_stem(Path(path))}.fits" for path in paths]
 
 
 def _file_name(image: Fits) -> str:
@@ -179,7 +179,7 @@ class FitsArray:
             logger.warning("%s states no frame rate: frames are one day apart", file.name)
         frames = ((frame, _readers.video_header(file, index, start, fps, start_time))
                   for index, frame in enumerate(_readers.video_frames(file)))
-        return cls._from_planes(frames, _stem(file), count, count * width * height, "from_video", progress, workers,
+        return cls._from_planes(frames, file_stem(file), count, count * width * height, "from_video", progress, workers,
                                 cancel, save_to, overwrite)
 
     @classmethod
@@ -197,7 +197,7 @@ class FitsArray:
         """
         file = Path(path)
         planes, pixels, size = _readers.cube_info(file, hdu) if file.is_file() else (0, 0, 0)
-        return cls._from_planes(_readers.cube_planes(file, hdu), _stem(file), planes, planes * pixels * size,
+        return cls._from_planes(_readers.cube_planes(file, hdu), file_stem(file), planes, planes * pixels * size,
                                 "from_cube", progress, workers, cancel, save_to, overwrite)
 
     @classmethod

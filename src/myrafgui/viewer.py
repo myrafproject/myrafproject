@@ -10,7 +10,8 @@ and color; the image; a colour bar with the limits.
   drag pans; Shift+wheel rotates; right drag sets contrast. On a touchpad,
   two fingers pan and a pinch zooms. These change only the view. A right
   click without dragging opens the menu: Fit, Reset view, Copy position
-  (Ctrl+C copies the cursor's, or a text selected in the info panel).
+  (Ctrl+C copies the cursor's, or a text selected in the info panel), Save
+  picture (Ctrl+S; :mod:`myrafgui.picture`).
 - Keys: those of the viewer's shortcuts, named in the tooltips. ginga's own
   are off (:mod:`myrafgui.canvas`).
 - Info: 0-based ``x``, ``y``, the pixel value, and α/δ (ICRS, whatever the
@@ -18,6 +19,8 @@ and color; the image; a colour bar with the limits.
   panner pans.
 - The images are drawn in the pixels of the screen, and the zoom counts these
   (:mod:`myrafgui.canvas`). At 1:1, a pixel of the image takes one of them.
+- A new viewer starts with the scale, the kind of limits and the colours that
+  were chosen last in any viewer.
 - Several files make frames: play/pause, step, slider, fps and loop. Every
   frame uses the same limits (taken when they are set) unless "Per-frame
   limits" is ticked. Frames are read when first shown and the next few are
@@ -41,7 +44,7 @@ import math
 import threading
 import typing
 from collections import OrderedDict
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -58,7 +61,7 @@ from ginga.canvas.CanvasObject import get_canvas_types
 from ginga.qtw.QtHelp import get_scroll_event_source
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from myrafgui import style
+from myrafgui import picture, style
 from myrafgui.canvas import CanvasView, ColourBar, Image, format_number
 from myrafgui.marks import Layers
 from myrafgui.messages import error_text
@@ -68,6 +71,7 @@ from myrafgui.ui.ui_viewer import Ui_Viewer
 from myraflib import _sky, temp
 from myraflib.config import config
 from myraflib.fits import Fits
+from myraflib.fitsarray import file_stem
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +89,7 @@ TURN = 5  # how much a notch of the wheel rotates with Shift, in degrees
 SEEN = 4  # pixels of the image that stay in the window at the highest zoom
 COLOR_BUTTONS = {"grey": "gray", "a": "ds9_a", "b": "ds9_b", "bb": "ds9_bb", "he": "ds9_he", "i8": "ds9_i8",
                  "cool": "ds9_cool", "heat": "heat", "hsv": "hsv", "rainbow": "rainbow", "viridis": "viridis"}
+COLOURS = "gui.viewer"  # the settings a new viewer starts with
 SHARED = ["transforms", "rotation", "cutlevels", "rgbmap"]
 
 LIMITS: dict[str, tuple[str, dict[str, Any]]] = {
@@ -285,6 +290,8 @@ class Viewer(QtWidgets.QWidget):
     frame_changed = QtCore.Signal(int)
     cursor_moved = QtCore.Signal(str, str)  # the 0-based position and the pixel value, as shown
     value_changed = QtCore.Signal(str, str)  # the same, when another image comes and the mouse has not moved
+    chosen = QtCore.Signal(str, object)  # a setting and its value: the user chose a scale, limits or colours
+    save_requested = QtCore.Signal()  # as a picture
     lines = LINES  # those at the top
 
     def __init__(self, paths: Sequence[str | Path], parent: QtWidgets.QWidget | None = None) -> None:
@@ -330,14 +337,17 @@ class Viewer(QtWidgets.QWidget):
         self._pan_box: Any = None
         self.groups = [self.ui.groupFrame, self.ui.groupZoom, self.ui.groupScale, self.ui.groupColor,
                        self.ui.groupRegion, self.ui.groupAnalysis, self.ui.groupCompare]
-        self.scale_buttons = self._buttons(self.ui.scaleButtons, ColorDist.get_dist_names(), self.set_scale,
-                                           "Scale: {}")
-        self.limit_buttons = self._buttons(self.ui.limitButtons, list(LIMITS), self.set_limits, "Limits: {}")
+        self.scale_buttons = self._buttons(self.ui.scaleButtons, ColorDist.get_dist_names(),
+                                           lambda name: self.choose("scale", name), "Scale: {}")
+        self.limit_buttons = self._buttons(self.ui.limitButtons, list(LIMITS),
+                                           lambda name: self.choose("limits", name), "Limits: {}")
         self.color_buttons = self._buttons(self.ui.colorButtons, list(COLOR_BUTTONS),
-                                           lambda name: self.set_color_map(COLOR_BUTTONS[name]), "Colour map: {}")
+                                           lambda name: self.choose("color_map", COLOR_BUTTONS[name]),
+                                           "Colour map: {}")
         self._fill_controls()
         self._style()
         self._connect()
+        self._load_colours()
         self.set_frames(paths)
 
     # ----- building ---------------------------------------------------------
@@ -427,9 +437,21 @@ class Viewer(QtWidgets.QWidget):
         group = QtWidgets.QButtonGroup(self)
         for button in self.groups:
             group.addButton(button)
-        self.scale_buttons["linear"].setChecked(True)
-        self.limit_buttons["zscale"].setChecked(True)
-        self.color_buttons["grey"].setChecked(True)
+
+    def _load_colours(self) -> None:
+        """Start with the scale, the limits and the colours chosen last, or with the default of one not known."""
+        def stored(name: str, known: Collection[str]) -> str:
+            value: str = config.get(f"{COLOURS}.{name}")
+            if value in known:
+                return value
+            logger.warning("setting %s.%s not used: %r is not known", COLOURS, name, value)
+            return str(config.default(f"{COLOURS}.{name}"))
+
+        self.set_scale(stored("scale", self.scale_buttons))
+        self.set_color_map(stored("color_map", cmap.get_names()))
+        self.ui.invert.setChecked(config.get(f"{COLOURS}.invert"))
+        self.limits = stored("limits", LIMITS)  # found when there is an image
+        self.limit_buttons[self.limits].setChecked(True)
 
     def _style(self) -> None:
         """Mark widgets for the flat themes: joined button rows, group tabs, quiet labels, monospace values."""
@@ -470,8 +492,9 @@ class Viewer(QtWidgets.QWidget):
         ui = self.ui
         for index, button in enumerate(self.groups):
             button.clicked.connect(lambda checked=False, index=index: self.show_group(index))
-        ui.colorMap.textActivated.connect(self.set_color_map)
+        ui.colorMap.textActivated.connect(lambda name: self.choose("color_map", name))
         ui.invert.toggled.connect(self._apply_invert)
+        ui.invert.clicked.connect(lambda on: self.chosen.emit(f"{COLOURS}.invert", on))
         ui.perFrame.toggled.connect(self._per_frame)
         ui.fit.clicked.connect(self.fit)
         ui.oneToOne.clicked.connect(lambda: self.canvas.scale_to(1.0, 1.0))
@@ -493,7 +516,7 @@ class Viewer(QtWidgets.QWidget):
         shortcuts = {"Home": self.fit, "Left": lambda: self.step(-1), "Right": lambda: self.step(1),
                      "Space": self.ui.play.toggle, "B": self.ui.blink.toggle,
                      "+": self.ui.zoomIn.click, "=": self.ui.zoomIn.click, "-": self.ui.zoomOut.click,
-                     "Ctrl+C": self._copy, "Ctrl+Left": lambda: self.show_frame(0),
+                     "Ctrl+C": self._copy, "Ctrl+S": self.save_requested.emit, "Ctrl+Left": lambda: self.show_frame(0),
                      "Ctrl+Right": lambda: self.show_frame(len(self.paths) - 1)}
         for key, slot in shortcuts.items():
             shortcut = QtGui.QShortcut(QtGui.QKeySequence(key), self)
@@ -655,6 +678,11 @@ class Viewer(QtWidgets.QWidget):
             self.timer.setInterval(round(1000 / fps))
 
     # ----- colours, scale and limits ---------------------------------------
+
+    def choose(self, what: str, name: str) -> None:
+        """Use a ``scale``, ``limits`` or a ``color_map`` that the user chose, also in the viewers opened later."""
+        {"scale": self.set_scale, "limits": self.set_limits, "color_map": self.set_color_map}[what](name)
+        self.chosen.emit(f"{COLOURS}.{what}", name)
 
     def set_color_map(self, name: str) -> None:
         """Use the colour map ``name`` (any of ginga's; the buttons hold the DS9-like ones)."""
@@ -857,7 +885,8 @@ class Viewer(QtWidgets.QWidget):
             self.show_menu(menu, place)
             return
         for text, keys, slot in (("Fit", "Home", self.fit), ("Reset view", "", self.reset_view),
-                                 ("Copy position", "Ctrl+C", lambda: self.copy_position(x, y, view))):
+                                 ("Copy position", "Ctrl+C", lambda: self.copy_position(x, y, view)),
+                                 ("Save picture…", "Ctrl+S", self.save_requested.emit)):
             action = menu.addAction(text)
             action.setShortcut(QtGui.QKeySequence(keys))  # shown only: the key itself is the viewer's
             action.triggered.connect(lambda checked=False, slot=slot: slot())
@@ -1111,6 +1140,18 @@ class Viewer(QtWidgets.QWidget):
             self.ui.flipY.setChecked(False)
             self.rotate(-self.canvas.get_rotation())
             self.fit()
+
+    # ----- saving what is shown ---------------------------------------------
+
+    def picture(self) -> QtGui.QPixmap:
+        """Return what the image area shows; raise ``ValueError`` when that is no image."""
+        if self.frame is None:
+            raise ValueError(f"{self.paths[self.index].name} {self.problem}")
+        return picture.grab(self.canvas)
+
+    def picture_name(self) -> str:
+        """Return a file name for :meth:`picture`, without the extension."""
+        return file_stem(self.paths[self.index])
 
     # ----- info -------------------------------------------------------------
 

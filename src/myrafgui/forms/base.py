@@ -8,8 +8,9 @@ and Run. A subclass gives:
   (with ``writes()`` when it can also only show something);
 - ``build()``: put the fields in ``self.ui.body``;
 - ``fields()``: which field holds which setting (read when the form opens, stored on Run);
-  with ``has_defaults = True`` a button puts them back to their defaults. Settings that are
-  not just what a field holds need ``load_settings()`` and ``values()`` too;
+  a button puts them back to their defaults. Settings that are not just what a field holds
+  need ``load_settings()`` and ``values()`` too. ``shared`` names those that other windows
+  have as well: a change there shows in the form at once;
 - ``operation()``: read the fields and return the function to run, or raise
   ``ValueError`` to refuse. It is called with the images, and when the form
   ``writes()`` also with the folder to write to (``None``: change the files);
@@ -56,11 +57,16 @@ IMAGES = "FITS images (*.fits *.fit *.fts *.fits.gz *.fits.bz2 *.fits.fz *.fz *.
 
 
 def field_value(widget: QtWidgets.QWidget) -> Any:
-    """Return what ``widget`` holds (a combo box: its index, as the settings store it, or its text if typed in)."""
+    """Return what ``widget`` holds, as the settings store it.
+
+    For a list that is the data of its entry (:func:`name_entries`), else the entry's number, as in v3's settings.
+    """
     if isinstance(widget, QtWidgets.QAbstractButton):
         return widget.isChecked()
     if isinstance(widget, QtWidgets.QComboBox):
-        return widget.currentText() if widget.isEditable() else widget.currentIndex()
+        if widget.isEditable():
+            return widget.currentText()
+        return widget.currentIndex() if widget.currentData() is None else widget.currentData()
     if isinstance(widget, QtWidgets.QSpinBox | QtWidgets.QDoubleSpinBox):
         return widget.value()
     if isinstance(widget, QtWidgets.QLineEdit):
@@ -75,9 +81,10 @@ def set_field(widget: QtWidgets.QWidget, value: Any) -> None:
     elif isinstance(widget, QtWidgets.QComboBox) and widget.isEditable():
         widget.setEditText(str(value))
     elif isinstance(widget, QtWidgets.QComboBox):
-        if not 0 <= int(value) < widget.count():
+        row = int(value) if widget.itemData(0) is None else widget.findData(value)
+        if not 0 <= row < widget.count():
             raise ValueError(f"no entry {value} in the list")
-        widget.setCurrentIndex(int(value))
+        widget.setCurrentIndex(row)
     elif isinstance(widget, QtWidgets.QSpinBox):  # Qt takes the nearest one too, but only of numbers it can hold
         widget.setValue(max(widget.minimum(), min(int(value), widget.maximum())))
     elif isinstance(widget, QtWidgets.QDoubleSpinBox):
@@ -86,6 +93,12 @@ def set_field(widget: QtWidgets.QWidget, value: Any) -> None:
         widget.setText(str(value))
     else:
         raise TypeError(f"cannot show a value in a {type(widget).__name__}")
+
+
+def name_entries(widget: QtWidgets.QComboBox, names: Sequence[Any]) -> None:
+    """Give the entries of a list the names by which the settings and the library know them, in order."""
+    for row, name in zip(range(widget.count()), names, strict=True):
+        widget.setItemData(row, name)
 
 
 def copies_in(folder: Path, paths: Sequence[Path]) -> list[Path]:
@@ -144,7 +157,7 @@ class BaseForm(ToolWindow):
 
     makes_images: ClassVar[bool] = False
     one_file: ClassVar[bool] = False
-    has_defaults: ClassVar[bool] = False
+    shared: ClassVar[Sequence[str]] = ()  # the keys of settings that other windows show too
 
     def __init__(self, window: MainWindow) -> None:
         super().__init__(window)
@@ -156,17 +169,18 @@ class BaseForm(ToolWindow):
         self.save_to: Path | None = None  # where the last run wrote; None: the files themselves
         self.paths: list[Path] = []  # the files the last run worked on
         self.ui.outputRow.setVisible(self.makes_images)
-        self.ui.defaultsButton.setVisible(self.has_defaults)
         if self.one_file:
             self.ui.folderLabel.setText("Save as")
             self.ui.folder.setPlaceholderText("e.g. master.fits (next to the images)")
         style.set_role(self.ui.summary, "dim")
         self.build()
+        self.ui.defaultsButton.setVisible(bool(self.fields()))
         self.load_settings()
         self.ui.browseButton.clicked.connect(self._browse)
         self.ui.defaultsButton.clicked.connect(lambda checked=False: self.load_settings(config.default))
         self.ui.runButton.clicked.connect(lambda checked=False: self.run())
         window.files.selection_changed.connect(self.update_summary)
+        window.settings_changed.connect(self._follow_setting)
         self.update_summary()
 
     # ----- for the subclasses -------------------------------------------------
@@ -213,11 +227,19 @@ class BaseForm(ToolWindow):
 
     def load_settings(self, read: Callable[[str], Any] | None = None) -> None:
         """Fill the fields from the settings, or from what ``read`` gives; one that does not fit is left as it is."""
-        for key, widget in self.fields().items():
-            try:
-                set_field(widget, (read or config.get)(key))
-            except (OverflowError, TypeError, ValueError) as exc:
-                logger.warning("setting %s not used: %s", key, exc)
+        for key in self.fields():
+            self._load_setting(key, read or config.get)
+
+    def _load_setting(self, key: str, read: Callable[[str], Any]) -> None:
+        try:
+            set_field(self.fields()[key], read(key))
+        except (OverflowError, TypeError, ValueError) as exc:
+            logger.warning("setting %s not used: %s", key, exc)
+
+    def _follow_setting(self, key: str) -> None:
+        """Show a setting of :attr:`shared` that another window changed."""
+        if key in self.shared:
+            self._load_setting(key, config.get)
 
     def values(self) -> dict[str, Any]:
         """Return what Run stores, by setting key: what the fields hold."""
