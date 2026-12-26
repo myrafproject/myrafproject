@@ -7,7 +7,7 @@ Aligns the FITS files with the given reference.
 
 ------------
 
-.. method:: FitsArray.align(self, reference: Union[Fits, int] = 0, output: Optional[str] = None, max_control_points: int = 50, min_area: int = 5) -> Self
+.. method:: FitsArray.align(self, reference: Union[Fits, int] = 0, output: Optional[str] = None, max_control_points: int = 50, min_area: int = 5, detection_sigma: float = 5) -> Self
 
     Aligns the FITS files with the given reference.
 
@@ -27,6 +27,9 @@ Aligns the FITS files with the given reference.
         ``min_area`` : ``int``, default=5
             Minimum number of connected pixels to be considered a source.
             See `Astroalign documentation <https://astroalign.quatrope.org/en/latest/api.html#astroalign.register>`_ for details.
+
+        ``detection_sigma`` : ``float``, default=5
+            How many times the noise of the sky a source must be above it.
 
     **Returns**
 

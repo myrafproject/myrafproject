@@ -959,7 +959,7 @@ class Fits(Data):
 
     def align(self, reference: Self, output: Optional[str] = None,
               max_control_points: int = 50, min_area: int = 5,
-              override: bool = False) -> Self:
+              override: bool = False, detection_sigma: float = 5) -> Self:
         """
         Aligns the fits file with the given reference
 
@@ -978,6 +978,8 @@ class Fits(Data):
             Minimum number of connected pixels to be considered a source. [1]
         override: bool, default=False
             If True will overwrite the new_path if a file is already exists.
+        detection_sigma: float, default=5
+            How many times the noise of the sky a source must be above it. [1]
 
         Returns
         -------
@@ -999,6 +1001,7 @@ class Fits(Data):
                 target=reference_data,
                 max_control_points=max_control_points,
                 min_area=min_area,
+                detection_sigma=detection_sigma,
             )
 
             registered_image, _ = astroalign.apply_transform(

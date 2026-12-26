@@ -841,9 +841,12 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         progress.setWindowTitle('MYRaf: Please Wait')
         progress.setAutoClose(True)
 
+        zmag = self.parent.settings.settings["ZMag"]
+
         photometry = []
         for iteration, fits in enumerate(self.fits_array):
             try:
+                fits.ZMag = zmag
                 progress.setLabelText(f"Operating on {fits.file.name}")
 
                 if progress.wasCanceled():
@@ -1057,7 +1060,7 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         sources = self.fits_array[0].daofind(
             self.doubleSpinBoxDAOFindSigma.value(),
             self.doubleSpinBoxDAOFindFWHM.value(),
-            self.doubleSpinBoxDAOFindFWHM.value()
+            self.doubleSpinBoxDAOindThreshold.value()
         )
         coordinates = sources[["xcentroid", "ycentroid"]].to_numpy().tolist()
 
@@ -3045,7 +3048,7 @@ class AlignForm(QWidget, Ui_FormAlign):
 
                 new_fits = fits.align(
                     reference, max_control_points=max_control_points, min_area=min_area,
-                    output=file_name.absolute().__str__(), override=True
+                    detection_sigma=detection_sigma, output=file_name.absolute().__str__(), override=True
                 )
 
                 group_layer.setFirstColumnSpanned(True)
