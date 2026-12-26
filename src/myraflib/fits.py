@@ -669,6 +669,10 @@ class Fits(Data):
         """
         self.logger.info("Saving the fits to as")
 
+        # Replacing would delete the image before it is copied
+        if output is not None and override and Path(output).exists() and Path(output).samefile(self.file):
+            return self.__class__.from_path(output)
+
         new_output = Fixer.output(output=output, override=override)
         shutil.copy(self.file, new_output)
         return self.__class__.from_path(new_output)
