@@ -115,8 +115,8 @@ class Fixer:
     def outputs(output: Optional[str], fits_array) -> Union[List[None], List[str]]:
         """
         Replaces parent directory of the given `fits_array` with the given
-        directory `output`. If output is None it will create a temporary one
-        in the temp directory
+        directory `output`, which is made if it does not exist. If output is None
+        it will create a temporary one in the temp directory
 
         Parameters
         ----------
@@ -131,9 +131,18 @@ class Fixer:
         -------
         list
             `list` of file paths
+
+        Raises
+        ------
+        NotADirectoryError
+            when `output` is a file
         """
-        if output is None or not Path(output).is_dir():
+        if output is None:
             return [None] * len(fits_array)
+
+        if Path(output).exists() and not Path(output).is_dir():
+            raise NotADirectoryError(f"{output} is a file, not a folder")
+        Path(output).mkdir(parents=True, exist_ok=True)
 
         to_write = []
         for fits in fits_array:
