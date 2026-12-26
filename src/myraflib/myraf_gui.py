@@ -42,6 +42,7 @@ from ginga.AstroImage import AstroImage
 from ginga.canvas.types.basic import Circle, Rectangle, Text
 from ginga.qtw.ImageViewQt import CanvasView
 
+import myrafgui
 from myraflib import FitsArray, Fits
 from myraflib.error import Unsolvable
 from myrafgui import Ui_MainWindow, Ui_FormDisplay, Ui_FormArithmetic, Ui_FormCombine, Ui_FormCosmicCleaner, \
@@ -145,7 +146,7 @@ DEFAULT_SETTINGS = {
     }
 }
 
-LOGO = (Path(__file__).parent.parent / 'myraf.png').absolute().__str__()
+LOGO = str(Path(myrafgui.__file__).parent / 'myraf.png')
 
 warnings.filterwarnings('ignore', category=AstropyWarning)
 
@@ -162,7 +163,7 @@ def database_dir():
         settings_dir = home_dir / "MYRaf"
 
     if not settings_dir.exists():
-        settings_dir.mkdir()
+        settings_dir.mkdir(parents=True)
 
     return settings_dir
 

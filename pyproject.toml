@@ -12,6 +12,15 @@ authors = [
 ]
 license = { file = "LICENSE" }
 readme = "README.md"
+keywords = ["Fits", "Photometry"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+]
 requires-python = "==3.11.*"
 dependencies = [
     "astroalign",
@@ -35,13 +44,38 @@ dependencies = [
     "tox"
 ]
 
+[project.urls]
+Homepage = "https://github.com/myrafproject/myrafproject"
+Documentation = "https://myraf.readthedocs.io"
+Issues = "https://github.com/myrafproject/myrafproject/issues"
+
 [project.scripts]
 myraf = "myraflib.myraf_gui:main"
-im = "commands:main"
+im = "myraflib.commands:main"
 
 [tool.setuptools]
-packages = ["myraflib"]
+packages = ["myraflib", "myrafgui"]
 package-dir = { "" = "src" }
 
 [tool.setuptools.package-data]
-"myraflib" = ["py.typed", "sample.fits"]
+myraflib = ["py.typed", "sample.fits"]
+myrafgui = ["myraf.png"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.mypy]
+mypy_path = "src"
+files = ["src/myraflib"]
+exclude = ["src/myraflib/myraf_gui.py", "src/myraflib/commands.py"]
+check_untyped_defs = true
+disallow_any_generics = true
+ignore_missing_imports = true
+no_implicit_optional = true
+show_error_codes = true
+strict_equality = true
+warn_redundant_casts = true
+warn_return_any = true
+warn_unreachable = false
+warn_unused_configs = true
+no_implicit_reexport = true
