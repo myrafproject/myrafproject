@@ -205,3 +205,14 @@ def test_cosmic_clean_without_a_kernel(make):
     assert inspect.signature(FitsArray.cosmic_clean).parameters["psfk"].default is None
     np.testing.assert_array_equal(FitsArray([image]).cosmic_clean(fsmode="convolve")[0].data(),
                                   image.cosmic_clean(fsmode="convolve").data())
+
+
+@pytest.mark.parametrize("cleantype", ["median", "Median", "medmask", "meanmask", "idw"])
+def test_cosmic_rays_become_sky(make, cleantype):
+    data = np.random.default_rng(1).normal(200, 5, (100, 120)).astype("float32")
+    rays = [20, 50, 70], [30, 60, 90]
+    data[rays] += 5000
+    cleaned = make(data).cosmic_clean(cleantype=cleantype).data()
+    np.testing.assert_allclose(cleaned[rays], 200, atol=10)
+    data[rays] = cleaned[rays]
+    np.testing.assert_array_equal(cleaned, data)
