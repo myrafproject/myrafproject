@@ -17,7 +17,7 @@ Rotates the FITS files.
 
         ``file``        A file path or pattern (e.g., "\*.fits")
 
-        ``angle``    Angle
+        ``angle``    Angle, in radians unless ``--degrees`` is given
 
         ``output``    Output directory
 
@@ -37,4 +37,4 @@ ________
 
 .. code-block:: bash
 
-    im crop /PATH/TO/FILES*.fits 45 /PATH/TO/DIRECTORY --degrees
+    im rotate /PATH/TO/FILES*.fits 45 /PATH/TO/DIRECTORY --degrees
