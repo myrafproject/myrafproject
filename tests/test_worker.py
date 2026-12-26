@@ -114,8 +114,8 @@ def _answers(tasks: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
 def test_serve_answers_each_kind(tmp_path: Path) -> None:
     image = Fits.from_data_header(np.arange(12, dtype=np.float32).reshape(3, 4))
     answers = _answers([
-        {"method": "_crop", "args": [0, 0, 2, 2], "kwargs": {}, "frames": [(0, image, {}, None)]},
-        {"method": "_crop", "args": [0, 0, 2, 2], "kwargs": {},
+        {"method": "_made", "args": ["crop", 0, 0, 2, 2], "kwargs": {}, "frames": [(0, image, {}, None)]},
+        {"method": "_made", "args": ["crop", 0, 0, 2, 2], "kwargs": {},
          "frames": [(3, image, {}, (tmp_path / "a.fits", False))]},
         {"method": "imstat", "args": [], "kwargs": {}, "frames": [(1, image, {}, None)]},
         {"method": "crop", "args": [0, 0, 9, 9], "kwargs": {}, "frames": [(2, image, {}, None), (5, image, {}, None)]},
@@ -153,7 +153,7 @@ def test_workers_give_the_same_results(files: list[Path], capsys: pytest.Capture
         np.testing.assert_array_equal(one.data(), other.data())
     assert all(image.path is None for image in shifted)  # under budget: pixels came back
     assert len(set(shifted.labels())) == 5 and not set(shifted.labels()) & set(alone.labels())
-    assert "_imarith |" in capsys.readouterr().err
+    assert "imarith |" in capsys.readouterr().err
     stats = together.imstat()
     assert stats["image"].tolist() == together.labels()
     assert stats["mean"].tolist() == alone.imstat()["mean"].tolist()
@@ -355,7 +355,7 @@ def test_cancelled_sessions_follow_auto_clean(temp_folder: Path, monkeypatch: py
     def interrupt(self: Fits, *args: object) -> Fits:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(Fits, "_imarith", interrupt)
+    monkeypatch.setattr(Fits, "_made", interrupt)
     monkeypatch.setattr(temp, "budget_bytes", lambda: 0)
     images = FitsArray([Fits.from_data_header(np.zeros((4, 4))), Fits.from_data_header(np.ones((4, 4)))])
     config.set("temp.auto_clean", False)

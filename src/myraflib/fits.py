@@ -1,9 +1,10 @@
 """``Fits``: one image, read from its file when first needed.
 
-Each method is a few lines that call a private helper module. An operation that
-makes an image has two parts: the private one (``_crop``) returns the result as a
-new image in memory, and the public one (``crop``) puts it in place of this image,
-or writes it to ``save_to`` (see ``Fits._settle``).
+Each method is a few lines that call a private helper module. A method marked with
+``makes_image`` only returns its result as a new image in memory; the mark puts that in
+place of this image, or writes it to ``save_to`` (see ``_operation``). ``hedit`` and
+``background_map`` treat ``save_to`` in their own way: ``_hedit`` and ``_background_map``
+return their new image.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from myraflib import (
     _storage, _timing,
 )
 from myraflib._ccd import ccd_like
+from myraflib._operation import makes_image
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
 from myraflib.utils import Checker, Fixer
 
@@ -438,8 +440,8 @@ class Fits:
         self._unload()  # read again, with the new header and WCS, when next needed
         return self
 
-    def _hedit(self, keys: str | Sequence[str], values: Any = None, comments: str | Sequence[str] | None = None,
-               delete: bool = False, value_is_key: bool = False) -> Fits:
+    def _hedit(self, keys: str | Sequence[str], values: Any, comments: str | Sequence[str] | None, delete: bool,
+               value_is_key: bool) -> Fits:
         """Return a new unsaved ``Fits`` with the header edited (see :meth:`hedit`); this image is unchanged."""
         ccd = self._loaded()
         old = _storage.full_header(ccd)
@@ -466,6 +468,12 @@ class Fits:
             text = f"{self._label}: {exc.args[0]}"
             raise (type(exc)(text, advice=exc.advice) if isinstance(exc, MYRafError) else type(exc)(text)) from (
                 exc.__cause__)
+
+    def _made(self, operation: str, *args: Any, **kwargs: Any) -> Fits:
+        """Return what the method ``operation`` makes of this image as a new image in memory; this one is unchanged."""
+        made = getattr(getattr(Fits, operation), "__wrapped__", None) or getattr(Fits, f"_{operation}")
+        result: Fits = made(self, *args, **kwargs)
+        return result
 
     def _settle(self, result: Fits, save_to: str | Path | None) -> Fits:
         """Finish an operation whose new image is ``result``: in place without ``save_to``, else a copy.
@@ -522,6 +530,7 @@ class Fits:
         _header.add_entry(ccd.meta, _header.make_entry(method, params))
         return Fits(ccd=ccd)
 
+    @makes_image
     def imarith(self, other: float | int | npt.ArrayLike | Fits, operator: str, reverse: bool = False,
                 save_to: str | Path | None = None) -> Fits:
         """Calculate ``image <operator> other`` for every pixel, like IRAF ``imarith``.
@@ -534,15 +543,7 @@ class Fits:
 
         The operators do the same (``image * 2``, ``100 - image``), but always return a new image
         in memory: they never change this one or its file.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._imarith(other=other, operator=operator, reverse=reverse), save_to)
-
-    def _imarith(self, other: float | int | npt.ArrayLike | Fits, operator: str, reverse: bool = False) -> Fits:
-        """Return the result of :meth:`imarith` as a new image in memory; this image is unchanged."""
         operand = (other._loaded() if isinstance(other, Fits)
                    else other if isinstance(other, u.Quantity) else np.asarray(other))
         result = _arith.imarith(self._loaded(), operand, operator, reverse=reverse)
@@ -554,7 +555,7 @@ class Fits:
 
         if isinstance(other, FitsArray):
             return NotImplemented
-        return self._imarith(other, operator, reverse)
+        return self._made("imarith", other, operator, reverse)
 
     # numpy leaves ``array * image`` to this class, instead of making an array of images.
     __array_ufunc__ = None
@@ -588,6 +589,7 @@ class Fits:
 
     # ----- geometry -----------------------------------------------------
 
+    @makes_image
     def crop(self, x: int, y: int, width: int, height: int, save_to: str | Path | None = None) -> Fits:
         """Cut out the ``width`` x ``height`` pixels from column ``x``, row ``y``, both counted from 0.
 
@@ -597,33 +599,18 @@ class Fits:
         >>> image = Fits.sample().crop(400, 300, width=300, height=350)
         >>> image.data().shape
         (350, 300)
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._crop(x=x, y=y, width=width, height=height), save_to)
-
-    def _crop(self, x: int, y: int, width: int, height: int) -> Fits:
-        """Return the result of :meth:`crop` as a new image in memory; this image is unchanged."""
         result = _geometry.crop(self._loaded(), x, y, width, height)
         return self._derived(result, "crop", {"x": x, "y": y, "width": width, "height": height})
 
+    @makes_image
     def bin(self, factor: int | tuple[int, int], method: str = "average", save_to: str | Path | None = None) -> Fits:
         """Make one pixel of every ``factor`` x ``factor`` pixels, like IRAF ``blkavg``.
 
         ``factor`` is one number, or two for ``(x, y)``. ``method`` is ``"average"`` or ``"sum"``. At the
         right and upper edges, pixels that do not fill a block make one of their own. The result
         is float32, and the WCS stays right.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._bin(factor=factor, method=method), save_to)
-
-    def _bin(self, factor: int | tuple[int, int], method: str = "average") -> Fits:
-        """Return the result of :meth:`bin` as a new image in memory; this image is unchanged."""
         factors = Fixer.to_list(factor)
         for number in factors:
             Checker.whole(number, "factor")
@@ -634,6 +621,7 @@ class Fits:
         return self._derived(result, "bin", {"factor": factor_x if len(factors) == 1 else (factor_x, factor_y),
                                              "method": method})
 
+    @makes_image
     def shift(self, x_shift: float = 0.0, y_shift: float = 0.0, interpolant: str = "linear", boundary: str = "nearest",
               constant: float = 0.0, match_iraf: bool = False, save_to: str | Path | None = None) -> Fits:
         """Move the image by ``x_shift`` columns and ``y_shift`` rows, like IRAF ``imshift``.
@@ -646,23 +634,14 @@ class Fits:
         - ``boundary``: what comes in at the edges: ``nearest`` (the edge again), ``constant`` (the
           value ``constant``), ``reflect`` or ``wrap``.
         - ``match_iraf``: calculate every pixel exactly as IRAF does.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._shift(x_shift=x_shift, y_shift=y_shift, interpolant=interpolant, boundary=boundary,
-                                        constant=constant, match_iraf=match_iraf), save_to)
-
-    def _shift(self, x_shift: float = 0.0, y_shift: float = 0.0, interpolant: str = "linear", boundary: str = "nearest",
-               constant: float = 0.0, match_iraf: bool = False) -> Fits:
-        """Return the result of :meth:`shift` as a new image in memory; this image is unchanged."""
         result = _geometry.shift(self._loaded(), x_shift, y_shift, interpolant, boundary, constant, match_iraf)
         return self._derived(result, "shift", {
             "x_shift": x_shift, "y_shift": y_shift, "interpolant": interpolant, "boundary": boundary,
             "constant": constant, "match_iraf": match_iraf,
         })
 
+    @makes_image
     def rotate(self, angle: float, interpolant: str = "linear", boundary: str = "nearest",
                constant: float = 0.0, match_iraf: bool = False, save_to: str | Path | None = None) -> Fits:
         """Turn the image ``angle`` degrees counter-clockwise about its centre, like IRAF ``rotate``.
@@ -671,23 +650,14 @@ class Fits:
         every pixel lands on a pixel, as in a half turn, they are copied exactly; otherwise new
         ones are calculated, in float32. ``interpolant``, ``boundary``, ``constant`` and ``match_iraf``
         are as for :meth:`shift`.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._rotate(angle=angle, interpolant=interpolant, boundary=boundary, constant=constant,
-                                         match_iraf=match_iraf), save_to)
-
-    def _rotate(self, angle: float, interpolant: str = "linear", boundary: str = "nearest",
-                constant: float = 0.0, match_iraf: bool = False) -> Fits:
-        """Return the result of :meth:`rotate` as a new image in memory; this image is unchanged."""
         result = _geometry.rotate(self._loaded(), angle, interpolant, boundary, constant, match_iraf)
         return self._derived(result, "rotate", {
             "angle": angle, "interpolant": interpolant, "boundary": boundary,
             "constant": constant, "match_iraf": match_iraf,
         })
 
+    @makes_image
     def align(self, reference: Fits, method: str = "stars", interpolant: str = "linear", boundary: str = "nearest",
               constant: float = 0.0, match_iraf: bool = False, save_to: str | Path | None = None) -> Fits:
         """Put the image on the pixels of ``reference``, so that every star is at the same place on both.
@@ -704,17 +674,7 @@ class Fits:
         >>> reference = Fits.sample()
         >>> moved = reference.rotate(3, save_to="turned")
         >>> aligned = moved.align(reference)
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._align(reference=reference, method=method, interpolant=interpolant,
-                                        boundary=boundary, constant=constant, match_iraf=match_iraf), save_to)
-
-    def _align(self, reference: Fits, method: str = "stars", interpolant: str = "linear", boundary: str = "nearest",
-               constant: float = 0.0, match_iraf: bool = False) -> Fits:
-        """Return the result of :meth:`align` as a new image in memory; this image is unchanged."""
         result = _geometry.align(self._loaded(), reference._loaded(), method, interpolant, boundary, constant,
                                  match_iraf)
         return self._derived(result, "align", {
@@ -724,23 +684,17 @@ class Fits:
 
     # ----- calibration --------------------------------------------------
 
+    @makes_image
     def zero_correction(self, zero: Fits, force: bool = False, save_to: str | Path | None = None) -> Fits:
         """Subtract the master zero (bias), like IRAF ``ccdproc``.
 
         The result is float32 and has ``ZEROCOR`` in its header. An image that has it already is
         refused unless ``force=True``.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._zero_correction(zero=zero, force=force), save_to)
-
-    def _zero_correction(self, zero: Fits, force: bool = False) -> Fits:
-        """Return the result of :meth:`zero_correction` as a new image in memory; this image is unchanged."""
         result = _calibration.zero_correction(self._loaded(), zero._loaded(), zero.label, force)
         return self._derived(result, "zero_correction", {"zero": zero, "force": force})
 
+    @makes_image
     def dark_correction(self, dark: Fits, exposure: str | None = "auto", force: bool = False,
                         save_to: str | Path | None = None) -> Fits:
         """Subtract the master dark, scaled to this image's exposure, like IRAF ``ccdproc``.
@@ -749,18 +703,11 @@ class Fits:
         have it, else ``EXPTIME``, and ``None`` subtracts the dark as it is. The result is float32
         and has ``DARKCOR`` in its header. An image that has it already is refused unless
         ``force=True``.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._dark_correction(dark=dark, exposure=exposure, force=force), save_to)
-
-    def _dark_correction(self, dark: Fits, exposure: str | None = "auto", force: bool = False) -> Fits:
-        """Return the result of :meth:`dark_correction` as a new image in memory; this image is unchanged."""
         result = _calibration.dark_correction(self._loaded(), dark._loaded(), dark.label, exposure, force)
         return self._derived(result, "dark_correction", {"dark": dark, "exposure": exposure, "force": force})
 
+    @makes_image
     def flat_correction(self, flat: Fits, force: bool = False, save_to: str | Path | None = None) -> Fits:
         """Divide by the master flat, brought to a mean of 1, like IRAF ``ccdproc``.
 
@@ -768,12 +715,9 @@ class Fits:
         refused unless ``force=True``. Where the flat is 0 or below, the result is infinite or has
         the wrong sign, and a warning says for how many pixels. A master flat made by
         :meth:`FitsArray.flat_combine` has no such pixels.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._flat_correction(flat=flat, force=force), save_to)
+        result = _calibration.flat_correction(self._loaded(), flat._as_flat(), flat.label, force)
+        return self._derived(result, "flat_correction", {"flat": flat, "force": force})
 
     def _as_flat(self) -> CCDData:
         """Return this master flat to divide by, with a warning about dead pixels if there was none yet."""
@@ -791,11 +735,7 @@ class Fits:
             self._unload()
         return flat
 
-    def _flat_correction(self, flat: Fits, force: bool = False) -> Fits:
-        """Return the result of :meth:`flat_correction` as a new image in memory; this image is unchanged."""
-        result = _calibration.flat_correction(self._loaded(), flat._as_flat(), flat.label, force)
-        return self._derived(result, "flat_correction", {"flat": flat, "force": force})
-
+    @makes_image
     def ccdproc(self, zero: Fits | None = None, dark: Fits | None = None, flat: Fits | None = None,
                 exposure: str | None = "auto", force: bool = False, save_to: str | Path | None = None) -> Fits:
         """Apply the zero, dark and flat corrections given, in this order, like IRAF ``ccdproc``.
@@ -803,16 +743,7 @@ class Fits:
         Give at least one of the three masters. ``exposure`` is as for :meth:`dark_correction`; an
         image that has one of the corrections already is refused unless ``force=True``. A flat with
         pixels at or below 0 gives a warning, as for :meth:`flat_correction`.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._ccdproc(zero=zero, dark=dark, flat=flat, exposure=exposure, force=force), save_to)
-
-    def _ccdproc(self, zero: Fits | None = None, dark: Fits | None = None, flat: Fits | None = None,
-                 exposure: str | None = "auto", force: bool = False) -> Fits:
-        """Return the result of :meth:`ccdproc` as a new image in memory; this image is unchanged."""
         if zero is None and dark is None and flat is None:
             raise ValueError("give at least one of zero, dark or flat")
         ccd = self._loaded()
@@ -826,6 +757,7 @@ class Fits:
             "zero": zero, "dark": dark, "flat": flat, "exposure": exposure, "force": force,
         })
 
+    @makes_image
     def cosmic_clean(
         self, sigclip: float = 4.5, sigfrac: float = 0.3, objlim: float = 5.0, gain: float = 1.0,
         readnoise: float = 6.5, satlevel: float = 65535.0, niter: int = 4,
@@ -847,25 +779,7 @@ class Fits:
         - ``niter``: how many times to search.
 
         The result is in electrons: ``gain_apply=False`` keeps ADU.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._cosmic_clean(sigclip=sigclip, sigfrac=sigfrac, objlim=objlim, gain=gain,
-                                               readnoise=readnoise, satlevel=satlevel, niter=niter, sepmed=sepmed,
-                                               cleantype=cleantype, fsmode=fsmode, psfmodel=psfmodel, psffwhm=psffwhm,
-                                               psfsize=psfsize, psfk=psfk, psfbeta=psfbeta, gain_apply=gain_apply),
-                            save_to)
-
-    def _cosmic_clean(
-        self, sigclip: float = 4.5, sigfrac: float = 0.3, objlim: float = 5.0, gain: float = 1.0,
-        readnoise: float = 6.5, satlevel: float = 65535.0, niter: int = 4,
-        sepmed: bool = True, cleantype: str = "meanmask", fsmode: str = "median", psfmodel: str = "gauss",
-        psffwhm: float = 2.5, psfsize: int = 7, psfk: npt.ArrayLike | None = None, psfbeta: float = 4.765,
-        gain_apply: bool = True,
-    ) -> Fits:
-        """Return the result of :meth:`cosmic_clean` as a new image in memory; this image is unchanged."""
         params: dict[str, Any] = {
             "sigclip": sigclip, "sigfrac": sigfrac, "objlim": objlim, "gain": gain, "readnoise": readnoise,
             "satlevel": satlevel, "niter": niter, "sepmed": sepmed, "cleantype": cleantype,
@@ -905,7 +819,7 @@ class Fits:
         """
         return self._settle(self._background_map(box_size, filter_size, rms), save_to)
 
-    def _background_map(self, box_size: int = 64, filter_size: int = 3, rms: bool = False) -> Fits:
+    def _background_map(self, box_size: int, filter_size: int, rms: bool) -> Fits:
         """Return the result of :meth:`background_map` as a new image in memory."""
         return self._derived(_detection.background_map(self._loaded(), box_size, filter_size, rms), "background_map",
                              {"box_size": box_size, "filter_size": filter_size, "rms": rms})
@@ -1066,6 +980,7 @@ class Fits:
         """
         return _astrometry.map_to_sky(self._loaded(), self._label, server)
 
+    @makes_image
     def solve_field(self, api_key: str | None = None, timeout: int = 120, force_image_upload: bool = False,
                     save_to: str | Path | None = None) -> Fits:
         """Find the image's WCS with astrometry.net (plate solving).
@@ -1077,16 +992,7 @@ class Fits:
         Only the positions of the stars MYRaf finds are sent. The image itself is sent when there
         are fewer than 10, or with ``force_image_upload=True``. After ``timeout`` seconds without an
         answer the image counts as not solved.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._solve_field(api_key=api_key, timeout=timeout,
-                                              force_image_upload=force_image_upload), save_to)
-
-    def _solve_field(self, api_key: str | None = None, timeout: int = 120, force_image_upload: bool = False) -> Fits:
-        """Return the result of :meth:`solve_field` as a new image in memory; this image is unchanged."""
         from myraflib.config import config
 
         key = api_key or config.get("api_key")
@@ -1126,6 +1032,7 @@ class Fits:
 
     # ----- timing -------------------------------------------------------
 
+    @makes_image
     def shift_time(self, amount: Any, unit: str | None = None, key: str = "DATE-OBS",
                    output_key: str = _timing.KEYS["time"], save_to: str | Path | None = None) -> Fits:
         """Write the header's time, moved by ``amount``, to the header.
@@ -1141,16 +1048,7 @@ class Fits:
         -------- -----------------------
         DATE-OBS     1990-12-22T13:49:00
          MY-DATE 1990-12-22T14:49:00.000
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._shift_time(amount=amount, unit=unit, key=key, output_key=output_key), save_to)
-
-    def _shift_time(self, amount: Any, unit: str | None = None, key: str = "DATE-OBS",
-                    output_key: str = _timing.KEYS["time"]) -> Fits:
-        """Return the result of :meth:`shift_time` as a new image in memory; this image is unchanged."""
         moment = self._shifted_time(amount, unit, key)
         ccd = self.ccd()
         ccd.meta = _header.copied(ccd.meta)
@@ -1201,6 +1099,7 @@ class Fits:
                                   _timing.resolve_location(location, header, west_longitude), exposure=seconds,
                                   airmass=airmass, scale=scale, middle=middle)
 
+    @makes_image
     def set_timing(self, target: Any = None, location: Any = None, time: str = "mid",
                    exposure: float | str | None = "EXPTIME", west_longitude: bool = False,
                    airmass: str = "effective", scale: float | None = _timing.IRAF_SCALE,
@@ -1214,20 +1113,7 @@ class Fits:
         ``MY-BJD``. An airmass that is NaN, of a target below the horizon, is left out with a
         warning. ``values`` are those :meth:`timing` returned for the same options: with them nothing
         is calculated again.
-
-        Without ``save_to`` this image changes in place, in its file too, and is returned.
-        With ``save_to`` (a folder) the result is written there and returned instead, and
-        this image is unchanged.
         """
-        return self._settle(self._set_timing(target=target, location=location, time=time, exposure=exposure,
-                                             west_longitude=west_longitude, airmass=airmass, scale=scale,
-                                             iraf_keys=iraf_keys, values=values), save_to)
-
-    def _set_timing(self, target: Any = None, location: Any = None, time: str = "mid",
-                    exposure: float | str | None = "EXPTIME", west_longitude: bool = False,
-                    airmass: str = "effective", scale: float | None = _timing.IRAF_SCALE,
-                    iraf_keys: bool = False, values: _timing.Timing | None = None) -> Fits:
-        """Return the result of :meth:`set_timing` as a new image in memory; this image is unchanged."""
         if values is None:
             values = self.timing(target, location, time, exposure, west_longitude, airmass, scale)
         ccd = self.ccd()
