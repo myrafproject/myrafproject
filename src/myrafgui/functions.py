@@ -1,8 +1,9 @@
 from logging import getLogger, Logger
-from PyQt5.QtCore import QSize
+from pathlib import Path
 from PyQt5.QtWidgets import QMessageBox, QTreeWidgetItem, QDialog, QVBoxLayout, QListWidget, QDialogButtonBox
 
 from myraflib import Fits
+from myrafgui.worker import work
 
 SCHEMA = {"primary": "#F5AE71"}
 
@@ -240,7 +241,7 @@ class GUIFunctions:
             return file
         except Exception as e:
             self.logger.error(e)
-            self.parent.gui_functions.toast(self.parent, str(e))
+            self.toast(str(e))
             return ""
 
     def get_files(self, caption, file_type=None):
@@ -254,7 +255,7 @@ class GUIFunctions:
             return files
         except Exception as e:
             self.logger.error(e)
-            self.parent.gui_functions.toast(self.parent, str(e))
+            self.toast(str(e))
             return []
 
     def get_directory(self,  caption):
@@ -263,7 +264,7 @@ class GUIFunctions:
             return directory
         except Exception as e:
             self.logger.error(e)
-            self.parent.gui_functions.toast(self.parent, str(e))
+            self.toast(str(e))
             return ""
 
     def save_file(self,  caption, file_type_to_use):
@@ -271,46 +272,76 @@ class GUIFunctions:
 
         return file
 
-    def add_to_files(self,  images_to_add, device, grp="Group"):
-        if len(images_to_add) == 0:
+    def do(self, form, title, function, jobs, names):
+        """Do the jobs in the background, and tell the user how many failed. Returns what the others gave."""
+        done = work(form, title, function, jobs, names)
+        for number, error in done.errors:
+            self.logger.warning(f"{names[number]}: {error}")
+
+        if done.errors:
+            self.toast(f"There were problems with {len(done.errors)} files.\nCheck logs.")
+
+        return done.results
+
+    def do_one(self, form, title, function, *args):
+        """
+        Do one thing in the background that writes no file the user knows, so that Abort need not wait for it.
+        Returns None if it was aborted, or if it failed, which the user is told.
+        """
+        done = work(form, title, function, [args], can_leave=True)
+        for _, error in done.errors:
+            self.logger.warning(error)
+            self.error(str(error))
+
+        return done.results[0] if done.results else None
+
+    def make_images(self, form, title, group, directory, fits_array, function, *others):
+        """
+        Make a new image of each one in the background and list them as a group.
+
+        `function` gets the image, the path to write and an item of each of `others`, and returns the new `Fits`.
+        """
+        names = [fits.file.name for fits in fits_array]
+        outputs = [Path(directory).absolute() / name for name in names]
+
+        existing = sum(output.exists() for output in outputs)
+        if existing and not self.ask("MYRaf", f"{existing} of these files are in the folder already.\nReplace them?"):
             return
 
-        try:
-            progress = QtWidgets.QProgressDialog("Adding files...", "Abort", 0, len(images_to_add), self.parent)
+        described = self.do(
+            form, title, lambda *job: self.describe(function(*job)),
+            list(zip(fits_array, map(str, outputs), *others)), names
+        )
+        self.add_group(self.parent.treeWidget, group, described)
 
-            progress.setWindowModality(QtCore.Qt.WindowModal)
-            progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-            progress.setWindowTitle('MYRaf: Please Wait')
-            progress.setAutoClose(True)
+    @staticmethod
+    def describe(fits):
+        """What the list shows of an image: its name, and the folder and statistics below it."""
+        statistics = fits.imstat().iloc[0].items()
+        return fits.file.name, [
+            ("Path", str(fits.file.resolve().parent)), *((key.capitalize(), f"{value:.2f}") for key, value in statistics)
+        ]
 
-            group_layer = CustomQTreeWidgetItem(device, [grp])
-            for iteration, file in enumerate(images_to_add):
-                fits = Fits.from_path(file)
-                progress.setLabelText(f"Adding {fits.file.name}")
+    @staticmethod
+    def add_group(device, group, described):
+        if not described:
+            return
 
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                group_layer.setFirstColumnSpanned(True)
-
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", fits.file.resolve().parent.__str__()])
+        group_layer = CustomQTreeWidgetItem(device, [group])
+        group_layer.setFirstColumnSpanned(True)
+        for name, rows in described:
+            file_name_layer = CustomQTreeWidgetItem(group_layer, [name])
+            file_name_layer.setFirstColumnSpanned(True)
+            for row in rows:
+                item = CustomQTreeWidgetItem(file_name_layer, list(row))
                 item.setFlags(QtCore.Qt.ItemIsEnabled)
-                statistics = fits.imstat()
-                for key, value in statistics.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
 
-                progress.setValue(iteration)
-
-            progress.close()
-
-        except Exception as e:
-            self.logger.error(e)
-            self.parent.gui_functions.toast(self.parent, str(e))
+    def add_to_files(self, images_to_add, device, grp="Group"):
+        described = self.do(
+            self.parent, "Adding files ...", lambda file: self.describe(Fits.from_path(file)),
+            [(file,) for file in images_to_add], [Path(file).name for file in images_to_add]
+        )
+        self.add_group(device, grp, described)
 
     def get_selected_files(self, tree_widget):
         selected_items_dict = {}
