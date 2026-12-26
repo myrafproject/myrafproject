@@ -91,3 +91,14 @@ def test_align(im, files, reference):
 def test_align_with_neither(im, files):
     with pytest.raises(ValueError, match="path or a number"):
         im("align", files / "in/*.fits", "nosuch.fits", files / "out")
+
+
+@pytest.mark.parametrize("options, sepmed, gain_apply", [
+    ([], True, True), (["--no-sepmed"], False, True), (["--no-gain_apply"], True, False), (["--sepmed", "--gain_apply"], True, True)
+])
+def test_clean(im, files, options, sepmed, gain_apply):
+    im("clean", files / "in/a.fits", files / "out", "--gain", "2", *options)
+    expected = image(files / "in/a.fits").cosmic_clean(gain=2, sepmed=sepmed, gain_apply=gain_apply).data()
+    result = image(files / "out/a.fits").data()
+    np.testing.assert_allclose(result, expected)
+    assert (np.median(result) > 150) == gain_apply

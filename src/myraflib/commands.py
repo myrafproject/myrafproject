@@ -257,7 +257,7 @@ def main():
                             'and pixels at or above this level are added to the mask.')
     clean.add_argument('--niter', type=int, default=4,
                        help='Number of iterations of the LA Cosmic algorithm to perform.')
-    clean.add_argument('--sepmed', action='store_true', default=True,
+    clean.add_argument('--sepmed', action=argparse.BooleanOptionalAction, default=True,
                        help='Use the separable median filter instead of the full median filter. The separable median '
                             'is not identical to the full median filter, but they are approximately the same, the '
                             'separable median filter is significantly faster, and still detects cosmic rays well. '
@@ -282,9 +282,8 @@ def main():
                             'psfsize should be odd.')
     clean.add_argument('--psfbeta', type=float, default=4.765,
                        help='Moffat beta parameter. Only used if fsmode=="convolve" and psfmodel=="moffat"')
-    clean.add_argument('--gain_apply', action='store_true', default=True,
-                       help='If True, return gain-corrected data, with correct units, otherwise do not '
-                            'gain-correct the data.')
+    clean.add_argument('--gain_apply', action=argparse.BooleanOptionalAction, default=True,
+                       help='Return gain-corrected data, in electrons.')
 
     show = subparsers.add_parser('show', help='Image Show')
     show.add_argument('file', type=str, help='A file path or pattern (e.g., "*.fits")')
