@@ -14,6 +14,10 @@ list is empty again the next time you start MYRaf.
 If you press :guilabel:`Cancel` while files are being imported, those already read still make a group. A file that cannot be
 read is left out, and a message names it.
 
+A file can have several images, for example one for each CCD of a camera. Then each image has a row of its own, with the
+number of its extension, as in IRAF, and its name, such as ``mosaic.fits[2]  im2``. You can use each like any other image. A tool
+that changes one leaves the rest of the file as it is, and copies of the images of one file go into one file again.
+
 Selecting
 ---------
 

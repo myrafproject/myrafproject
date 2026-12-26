@@ -340,7 +340,7 @@ def test_statistics_open_in_a_result_window(window: MainWindow, qtbot: Any, tmp_
     window.files.tree.setCurrentItem(group.child(1))
     assert _run(form, qtbot).title == "Statistics · frame1.fits"  # each run has its own window
     group.child(2).setSelected(True)
-    assert _run(form, qtbot).title == "Statistics · 2 files of Group 1"
+    assert _run(form, qtbot).title == "Statistics · 2 images of Group 1"
 
 
 def test_pixel_values(window: MainWindow, qtbot: Any, tmp_path: Path) -> None:

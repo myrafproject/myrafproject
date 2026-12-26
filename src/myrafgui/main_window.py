@@ -14,7 +14,7 @@ from typing import Any, TypeVar
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from myrafgui import picture, settings, style
+from myrafgui import picture, references, settings, style
 from myrafgui.app import apply_log_level
 from myrafgui.compare import CompareViewer
 from myrafgui.filetree import FileTree
@@ -336,7 +336,12 @@ class MainWindow(QtWidgets.QMainWindow):
         return dialog
 
     def refresh_files(self, paths: Sequence[Path]) -> Job:
-        """The files changed on disk: viewers show them again, and the tree's statistics are read again."""
+        """The files changed on disk: viewers show them again, and the tree's statistics are read again.
+
+        ``paths`` are images, or files with any number of them.
+        """
+        shown = [path for group in self.files.groups() for path in self.files.paths(group)]
+        paths = references.in_files(paths, shown + [path for viewer in self.viewers() for path in viewer.paths])
         for viewer in self.viewers():
             viewer.reload(paths)
         self.files_changed.emit(list(paths))

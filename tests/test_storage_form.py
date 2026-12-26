@@ -141,7 +141,7 @@ def test_a_session_of_another_computer(window: MainWindow, qtbot: Any, tmp_path:
     form.ui.folder.setText(str(tmp_path / "back"))
     form.ui.runButton.click()
     _idle(window, qtbot)
-    assert "Restore: wrote to back: 2 file(s)" in _messages(window) and held.is_dir() and solve.is_dir()
+    assert "Restore: wrote to back: 2 image(s)" in _messages(window) and held.is_dir() and solve.is_dir()
 
 
 def test_refresh_keeps_the_selection(window: MainWindow, qtbot: Any) -> None:
@@ -187,7 +187,7 @@ def test_restore(window: MainWindow, qtbot: Any, tmp_path: Path) -> None:
     (group,) = window.files.groups()
     made = [tmp_path / "back" / "m51_1.fits", tmp_path / "back" / "m51_2.fits"]
     assert window.files.name(group) == "shift (restored)" and window.files.paths(group) == made
-    assert "Restore: wrote to back: 2 file(s)" in _messages(window)
+    assert "Restore: wrote to back: 2 image(s)" in _messages(window)
     assert [float(Fits.from_path(path).data()[0, 0]) for path in made] == [1.0, 2.0]
     assert old.is_dir()  # deleting it is up to the user
 

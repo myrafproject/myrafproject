@@ -71,7 +71,7 @@ def temp_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def test_from_video_frames_and_headers(video: Path) -> None:
     frames = FitsArray.from_video(video)
-    assert len(frames) == 3 and frames._names == ["night_00000.fits", "night_00001.fits", "night_00002.fits"]
+    assert [name.file for name in frames._names] == ["night_00000.fits", "night_00001.fits", "night_00002.fits"]
     first = frames[0]
     assert first.data().shape == (6, 8) and first.data().dtype == np.uint8  # grey
     assert abs(int(frames[2].data()[3, 3]) - 120) <= 3  # JPEG frames are close, not exact
@@ -172,7 +172,7 @@ def test_video_start_falls_back_to_the_modification_time(video: Path) -> None:
 
 def test_from_cube(cube: Path) -> None:
     planes = FitsArray.from_cube(cube)
-    assert len(planes) == 4 and planes._names[3] == "stack_00003.fits"
+    assert len(planes) == 4 and planes._names[3].file == "stack_00003.fits"
     np.testing.assert_array_equal(planes[2].data(), np.arange(120, dtype=np.int16).reshape(4, 5, 6)[2])
     header = planes[2].pure_header()
     assert header["OBJECT"] == "cube" and "NAXIS3" not in header and "CTYPE3" not in header
@@ -186,7 +186,7 @@ def test_cube_in_an_extension(tmp_path: Path, cube_header: fits.Header) -> None:
     fits.HDUList([fits.PrimaryHDU(), fits.ImageHDU(np.zeros((2, 3, 3), np.float32), cube_header, name="SCI")]
                  ).writeto(path)
     assert len(FitsArray.from_cube(path)) == 2
-    assert FitsArray.from_cube(path, hdu="SCI")._names == ["ext_00000.fits", "ext_00001.fits"]
+    assert [name.file for name in FitsArray.from_cube(path, hdu="SCI")._names] == ["ext_00000.fits", "ext_00001.fits"]
     assert _readers.cube_info(path) == (2, 9, 4)
     with pytest.raises(FileFormatError, match="HDU 'NOPE' not found"):
         FitsArray.from_cube(path, hdu="NOPE")
@@ -248,7 +248,7 @@ def pictures(tmp_path: Path) -> list[Path]:
 
 def test_from_images(pictures: list[Path]) -> None:
     images = FitsArray.from_images(pictures)
-    assert images._names == ["one.fits", "two.my.fits"] and images.files() == [None, None]
+    assert [name.file for name in images._names] == ["one.fits", "two.my.fits"] and images.files() == [None, None]
     assert images[1].data()[0, 0] == 100 and images[0].history()[0].startswith("from_image(path=")
     with pytest.raises(ValueError, match="at least one picture"):
         FitsArray.from_images([])
@@ -326,7 +326,7 @@ def test_more_frames_than_the_video_states(video: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(temp, "budget_bytes", lambda: 0)
     monkeypatch.setattr(_readers, "video_info", lambda path: (1, 10.0, 8, 6))
     frames = FitsArray.from_video(video)
-    assert len(frames) == 3 and frames._names[2] == "night_00002.fits"
+    assert len(frames) == 3 and frames._names[2].file == "night_00002.fits"
     manifest = json.loads((temp.session().path / temp.MANIFEST).read_text(encoding="utf-8"))
     assert [frame["finished"] for frame in manifest["batches"][0]["frames"]] == [True] * 3
 

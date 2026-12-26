@@ -18,6 +18,7 @@ import numpy.typing as npt
 from PySide6 import QtCore
 
 from myrafgui.picking import draw_marks
+from myrafgui.references import file_of
 from myraflib.utils import Fixer
 
 COLOURS = ("deepskyblue", "magenta", "yellow", "tomato")  # one for each table with marks, then again
@@ -72,7 +73,7 @@ class TableMarks(QtCore.QObject):
 
     def files(self) -> list[Path]:
         """Return the images that are files on disk, in the table's order."""
-        return [path for path in self.images if path.is_file()]
+        return [path for path in self.images if file_of(path).is_file()]
 
     def draw(self, path: Path, view: Any, context: Any) -> None:
         """Draw the marks of the image ``path`` on ``view``."""

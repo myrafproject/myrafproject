@@ -91,11 +91,11 @@ def test_shows_the_last_clicked_file(window: MainWindow, qtbot: Any, frames: lis
     assert editor.shown == frames[0]  # the group's first file
     values = _column(editor, 1)
     assert values["OBJECT"] == "M42" and values["FILTER"] == "V" and "COMMENT" not in values
-    assert editor.ui.summary.text() == "frame0.fits · applies to all 4 file(s) of Group 1"
+    assert editor.ui.summary.text() == "frame0.fits · applies to all 4 image(s) of Group 1"
     assert "BITPIX" not in values and "NAXIS" not in values  # the pixel array's keywords are left out
     _click(window, qtbot, editor, 1, 3)
     assert _column(editor, 1)["FILTER"] == "R" and "OBJECT" not in _column(editor, 1)
-    assert editor.ui.summary.text() == "frame3.fits · applies to 2 file(s)"
+    assert editor.ui.summary.text() == "frame3.fits · applies to 2 image(s)"
     assert window.files.edit_header() is editor  # one window: opening again brings it to the front
     assert len(window.ui.mdi.findChildren(HeditWindow)) == 1
 
@@ -201,7 +201,7 @@ def test_a_failing_file_does_not_stop_the_rest(window: MainWindow, qtbot: Any, f
     editor.ui.value.setText("x")
     _run(editor, qtbot, editor.save)
     assert [_header(path).get("NAME") for path in frames] == ["x", "x", None, "x"]
-    assert "1 file(s) failed: frame2.fits (locked)" in _messages(window)
+    assert "1 image(s) failed: frame2.fits (locked)" in _messages(window)
 
 
 def test_refused_keys_and_confirmation(window: MainWindow, qtbot: Any, frames: list[Path],

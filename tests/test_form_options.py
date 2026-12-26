@@ -143,11 +143,11 @@ WITHOUT: dict[str, dict[str, str]] = {
 # Methods that no form calls, and why.
 SCRIPTS = "gives the pixels, headers or names to a script"
 ELSEWHERE = {
-    **dict.fromkeys(("background", "ccd", "data", "estimate_bytes", "files", "from_data_header", "from_image", "label",
-                     "labels", "path", "pure_header", "sample"), SCRIPTS),
+    **dict.fromkeys(("background", "ccd", "data", "estimate_bytes", "files", "from_data_header", "from_image", "hdu",
+                     "label", "labels", "path", "pure_header", "sample"), SCRIPTS),
     **dict.fromkeys(("append", "merge", "group_by"), "the groups of the file tree"),
     **dict.fromkeys(("zero_correction", "dark_correction", "flat_correction"), "CCDProc does all three"),
-    **dict.fromkeys(("from_path", "from_paths", "from_pattern"), "File → Import files; hdu comes with issue #177"),
+    **dict.fromkeys(("from_path", "from_paths", "from_pattern"), "File → Import files, a row for each image"),
     **dict.fromkeys(("show", "coordinate_picker"), "the viewer"),
     "save": "Save to of every form; the type follows from the pixels (plan, v0.0.145)",
     "restore": "Analyze storage",

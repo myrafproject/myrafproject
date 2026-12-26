@@ -11,11 +11,15 @@ Rules (see the v4 plan, Core design):
 - On save, whole-number pixels use the smallest integer type that fits;
   pixels with fractions use float32; ``dtype=`` overrides.
 - A file gets its name when it is whole (see ``_writing``).
+- An extension with ``INHERIT = T`` has the keywords of the primary header too.
+  Writing to a file with more than one image is in ``_extensions``.
 """
 
 from __future__ import annotations
 
+import bz2
 import gzip
+import io
 import logging
 import math
 import os
@@ -23,8 +27,8 @@ import re
 import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
-from typing import Any
 from pathlib import Path
+from typing import IO, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -48,6 +52,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_UNIT = u.adu
 MASK_EXTENSION = "MASK"
 UNCERTAINTY_EXTENSION = "UNCERT"
+EXTRAS = (MASK_EXTENSION, UNCERTAINTY_EXTENSION)
+TABLES = ("WCSDVARR", "D2IMARR")  # of the distortions of a WCS
+OWN_EXTENSIONS = (*EXTRAS, *TABLES)  # they are images in the file, but not of the sky
 
 _UNCERTAINTY_TYPES: dict[str, type[NDUncertainty]] = {
     "StdDevUncertainty": StdDevUncertainty,
@@ -59,8 +66,10 @@ _UNCERTAINTY_TYPES: dict[str, type[NDUncertainty]] = {
 # astropy writes them again on save.
 _STORAGE_KEYWORDS = (
     "SIMPLE", "XTENSION", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "NAXIS3", "EXTEND",
-    "PCOUNT", "GCOUNT", "EXTNAME", "EXTVER", "BZERO", "BSCALE", "BLANK", "CHECKSUM", "DATASUM",
+    "PCOUNT", "GCOUNT", "EXTNAME", "EXTVER", "INHERIT", "BZERO", "BSCALE", "BLANK", "CHECKSUM", "DATASUM",
 )
+# What an extension never takes over from the primary header, as in IRAF (fxf_match_str); NEXTEND counts extensions.
+_NOT_INHERITED = {*_STORAGE_KEYWORDS, "", "COMMENT", "HISTORY", "DATE", "ORIGIN", "IRAF-TLM", "NEXTEND"}
 
 STORAGE_KEYWORDS = _STORAGE_KEYWORDS  # public name, for hedit's refusal
 
@@ -84,10 +93,12 @@ _DSS_REQUIRED = (
 )
 
 # Integer types FITS can store, smallest first (uint16/uint32 via BZERO).
+BLOCK = 2880  # bytes: FITS files are made of such blocks
+PIECE = 2 ** 20  # bytes copied at a time
 INTEGER_TYPES = (np.uint8, np.int16, np.uint16, np.int32, np.uint32, np.int64)
 
 
-class _Gzip(gzip.GzipFile):
+class Gzip(gzip.GzipFile):
     """A ``.gz`` file that knows whether it is damaged: astropy takes a wrong checksum for the end of the file."""
 
     problem: Exception | None = None  # the first one there was
@@ -108,7 +119,7 @@ class _Gzip(gzip.GzipFile):
             raise self.problem
 
 
-def _is_gzip(path: Path) -> bool:
+def is_gzip(path: Path) -> bool:
     with open(path, "rb") as file:
         return file.read(2) == b"\x1f\x8b"
 
@@ -121,10 +132,10 @@ def opened(path: Path, whole: bool = False, **how: Any) -> Iterator[fits.HDUList
     With ``whole``, for reading the pixels, a ``.gz`` file is read to its end and compared with its checksum.
     """
     try:
-        with (_Gzip(path) if whole and _is_gzip(path) else nullcontext(path)) as source, \
+        with (Gzip(path) if whole and is_gzip(path) else nullcontext(path)) as source, \
                 fits.open(source, **how) as hdul:
             yield hdul
-            if isinstance(source, _Gzip):
+            if isinstance(source, Gzip):
                 source.check()
     except (MYRafError, MemoryError):
         raise
@@ -147,15 +158,16 @@ def hdus(hdul: fits.HDUList) -> Iterator[Any]:
 
 def hdu_index(hdul: fits.HDUList, hdu: int | str) -> int:
     """Return the index of the HDU that was asked for, by its number or its name."""
+    name = re.fullmatch(r"(.+?)\s*,\s*([0-9]+)", hdu) if isinstance(hdu, str) else None  # "SCI,2": and its EXTVER
     try:
-        index: int = hdul.index_of(hdu)
+        index: int = hdul.index_of(hdu if name is None else (name[1], int(name[2])))
         hdul[index]
     except (KeyError, IndexError) as exc:
         raise FileFormatError(f"{hdul.filename()}: HDU {hdu!r} not found") from exc
     return index
 
 
-def _image_hdu_index(hdul: fits.HDUList, hdu: int | str | None) -> int:
+def image_hdu_index(hdul: fits.HDUList, hdu: int | str | None) -> int:
     """Return the index of the HDU to read: the one asked for, or the first with an image of two or more axes.
 
     When none has two, the first with one axis (a spectrum) is taken.
@@ -164,7 +176,7 @@ def _image_hdu_index(hdul: fits.HDUList, hdu: int | str | None) -> int:
         return hdu_index(hdul, hdu)
     line = None
     for index, item in enumerate(hdus(hdul)):
-        if _is_image(item) and item.name not in (MASK_EXTENSION, UNCERTAINTY_EXTENSION):
+        if is_image(item) and item.name not in OWN_EXTENSIONS:
             if item.header["NAXIS"] > 1:
                 return index
             line = index if line is None else line
@@ -174,9 +186,9 @@ def _image_hdu_index(hdul: fits.HDUList, hdu: int | str | None) -> int:
 
 
 def _image_hdu(hdul: fits.HDUList, hdu: int | str | None) -> Any:
-    """Return the HDU to read (see :func:`_image_hdu_index`); refuse one that is not an image with two axes."""
-    item = hdul[_image_hdu_index(hdul, hdu)]
-    if not _is_image(item):  # only one that was asked for
+    """Return the HDU to read (see :func:`image_hdu_index`); refuse one that is not an image with two axes."""
+    item = hdul[image_hdu_index(hdul, hdu)]
+    if not is_image(item):  # only one that was asked for
         raise FileFormatError(f"{hdul.filename()}: HDU {hdu!r} has no image data")
     if (naxis := item.header["NAXIS"]) != 2:
         hint = "; read a cube with FitsArray.from_cube" if naxis == 3 else ""
@@ -184,7 +196,7 @@ def _image_hdu(hdul: fits.HDUList, hdu: int | str | None) -> Any:
     return item
 
 
-def _is_image(item: Any) -> bool:
+def is_image(item: Any) -> bool:
     """Return True if an HDU is an image with pixels; it is decided from the header, so none are read."""
     return isinstance(item, (fits.PrimaryHDU, fits.ImageHDU, fits.CompImageHDU)) and _has_pixels(item.header)
 
@@ -198,11 +210,59 @@ def _has_pixels(header: fits.Header) -> bool:
 def read_header(path: Path, hdu: int | str | None = None) -> fits.Header:
     """Return the header ``full_header(load(path, hdu))`` gives, reading the header only, not the pixels."""
     with opened(path, lazy_load_hdus=True) as hdul:
-        header = _image_hdu(hdul, hdu).header.copy()
-        wcs = _wcs_from_header(header, hdul if _lookup_keywords(header) else None)
-    for keyword in _STORAGE_KEYWORDS:
-        header.remove(keyword, ignore_missing=True)
+        header = _described(hdul, _image_hdu(hdul, hdu))
+        wcs = wcs_from_header(header, hdul if lookup_keywords(header) else None)
     return _header_with(header, wcs, _unit_from_header(header))
+
+
+def extension_name(item: Any) -> str:
+    """Return the name of an extension, or ``""``: the primary HDU has none, nor has one that says how it is packed."""
+    return "" if isinstance(item, fits.PrimaryHDU) or item.name == "COMPRESSED_IMAGE" else str(item.name)
+
+
+def _described(hdul: fits.HDUList, item: Any) -> fits.Header:
+    """Return the header of the image ``item`` without what describes the file; an extension keeps its name."""
+    header = item.header.copy()
+    header.extend(inherited(header, hdul[0].header if item is not hdul[0] else None).cards)
+    kept = {"EXTNAME", "EXTVER"} if extension_name(item) else set()
+    for keyword in _STORAGE_KEYWORDS:
+        if keyword not in kept:
+            header.remove(keyword, ignore_missing=True)
+    return header
+
+
+def inherited(own: fits.Header, primary: fits.Header | None) -> fits.Header:
+    """Return the cards that an extension with the header ``own`` takes over from the ``primary`` header.
+
+    As in IRAF: with ``INHERIT = T``, from a primary HDU without pixels, and what the extension does not say itself.
+    """
+    return fits.Header([card for card in _offered(own, primary).cards if card.keyword not in own])
+
+
+def _offered(own: fits.Header, primary: fits.Header | None) -> fits.Header:
+    """Return the cards of the ``primary`` header that count for the extension if it does not have them itself."""
+    if primary is None or own.get("INHERIT") is not True or primary.get("NAXIS") != 0:
+        return fits.Header()
+    return fits.Header([card for card in primary.cards if card.keyword not in _NOT_INHERITED])
+
+
+def own_cards(header: fits.Header, own: fits.Header, primary: fits.Header | None) -> tuple[fits.Header, bool | None]:
+    """Return the cards of the new ``header`` that an extension has to have itself, and its new ``INHERIT``.
+
+    ``own`` is the header it has in the file. What it takes over from the ``primary`` header stays there. When the new
+    header lacks one of those cards, the extension cannot take over anything any more, and has everything itself.
+    """
+    def said(cards: fits.Header, key: str) -> list[tuple[Any, str]]:
+        return [(card.value, card.comment) for card in cards.cards if card.keyword == key]
+
+    offered = _offered(own, primary)
+    if any(key not in header for key in offered):
+        return header, False
+    result = header.copy()
+    for key in dict.fromkeys(offered):
+        if key not in own and said(header, key) == said(offered, key):
+            result.remove(key, remove_all=True)
+    return result, own.get("INHERIT")
 
 
 def update_header(path: Path, hdu: int | str | None, change: Callable[[fits.Header], fits.Header]) -> None:
@@ -214,26 +274,47 @@ def update_header(path: Path, hdu: int | str | None, change: Callable[[fits.Head
     Plain, gzip and fpack files are updated; bzip2 files cannot be.
 
     A header that takes as much room as before is written over the old one. Otherwise the
-    file is written anew, and takes the place of the old one when it is whole.
+    file is written anew, and takes the place of the old one when it is whole. The other
+    HDUs stay as they are, byte by byte: astropy would give each of them a new checksum.
     """
     if path.suffix.lower() == ".bz2":
         raise FileFormatError(f"{path.name}: a bzip2 file cannot be edited in place; write a copy (save_to=...)")
     Checker.writable([path])
     with opened(path, whole=True) as hdul:  # a damaged .gz file would get a checksum that is right
-        item = hdul[_image_hdu_index(hdul, hdu)]
+        index = image_hdu_index(hdul, hdu)
+        item = hdul[index]
         header, place, packed = item.header.copy(), item.fileinfo(), isinstance(item, fits.CompImageHDU)
-    edited = change(header.copy())
+        primary = hdul[0].header.copy() if item is not hdul[0] else None
+    whole = header.copy()
+    whole.extend(inherited(header, primary).cards)
+    edited, inherits = own_cards(change(whole), header, primary)
+    inherit = {"INHERIT": False} if inherits is False else {}
     _take_cards(header, edited)
-    if not packed and not _is_gzip(path) and len(str(header)) == place["datLoc"] - place["hdrLoc"]:
+    header.update(inherit)
+    if not packed and not is_gzip(path) and len(str(header)) == place["datLoc"] - place["hdrLoc"]:
         _writing.remove_leftovers(path.parent)
-        with fits.open(path, mode="update") as hdul:
-            _take_cards(hdul[_image_hdu_index(hdul, hdu)].header, edited)
+        with fits.open(path) as hdul:
+            item = hdul[index]
+            _take_cards(item.header, edited)
+            item.header.update(inherit)
+            if "CHECKSUM" in item.header:
+                item.add_checksum()
+            text = item.header.tostring().encode("ascii")
+        with open(path, "r+b") as file:
+            file.seek(place["hdrLoc"])
+            file.write(text)
         return
     with _writing.replacing(path) as new:
         with fits.open(path, memmap=False) as hdul:  # an error would keep a map of the file, and Windows the file
-            header = hdul[_image_hdu_index(hdul, hdu)].header
+            header = hdul[index].header
             _take_cards(header, edited)
-            hdul.writeto(new, checksum="CHECKSUM" in header)  # it would keep the old one, which is wrong now
+            header.update(inherit)
+            edited_hdu = content(hdul[index], checksum="CHECKSUM" in header)  # it would keep the old one, wrong now
+        with bytes_of(path) as stream, packed_to(new) as out:
+            assert stream is not None
+            copy_bytes(path, stream, out, 0, place["hdrLoc"])
+            out.write(edited_hdu)
+            copy_bytes(path, stream, out, place["datLoc"] + place["datSpan"], None)
         _writing.keep_access(path, new)
 
 
@@ -277,33 +358,6 @@ def same_pixels(old: CCDData, new: CCDData) -> bool:
     return (same(old.data, new.data) and same(old.mask, new.mask)
             and same(None if old.uncertainty is None else old.uncertainty.array,
                      None if new.uncertainty is None else new.uncertainty.array))
-
-
-_OWN_EXTENSIONS = (MASK_EXTENSION, UNCERTAINTY_EXTENSION, "WCSDVARR", "D2IMARR")
-
-
-def rewrite(ccd: CCDData, path: Path, hdu: int | str | None = None) -> None:
-    """Replace the file ``path`` with ``ccd``; it keeps its permissions.
-
-    A file that is write-protected is refused, and so is one holding other extensions
-    than MYRaf's own (mask, uncertainty, WCS lookup tables): they would be lost.
-    ``.gz`` and ``.bz2`` stay compressed and ``.fz`` is written as a lossless fpack
-    file (see :func:`save`).
-    """
-    Checker.writable([path])
-    with opened(path, lazy_load_hdus=True) as hdul:
-        index = _image_hdu_index(hdul, hdu)
-        others = [item.name or str(number) for number, item in enumerate(hdus(hdul))
-                  if number != index and not (number == 0 and not _has_pixels(item.header))
-                  and item.name not in _OWN_EXTENSIONS]
-    if others:
-        raise FileFormatError(f"{path.name}: has other extensions ({', '.join(others)}) that would be lost; "
-                              "write a copy (save_to=...)")
-    image = _hdus(ccd, path)
-    with _writing.replacing(path) as new:
-        image.writeto(new)
-        _writing.keep_access(path, new)
-    logger.debug("rewrote %s", path)
 
 
 def stored_shape(path: Path, hdu: int | str | None = None) -> tuple[tuple[int, ...], int]:
@@ -350,18 +404,18 @@ def has_lookup_tables(wcs: WCS | None) -> bool:
     return wcs is not None and any(getattr(wcs, name) is not None for name in LOOKUP_TABLES)
 
 
-def _lookup_keywords(header: fits.Header) -> list[str]:
+def lookup_keywords(header: fits.Header) -> list[str]:
     return [key for key in header if _LOOKUP_KEYWORD.match(key)]
 
 
 def _without_lookup(header: fits.Header) -> fits.Header:
     stripped = header.copy()
-    for keyword in _lookup_keywords(header):
+    for keyword in lookup_keywords(header):
         stripped.remove(keyword, ignore_missing=True, remove_all=True)
     return stripped
 
 
-def _wcs_from_header(header: fits.Header, hdul: fits.HDUList | None = None, warn: bool = True) -> WCS | None:
+def wcs_from_header(header: fits.Header, hdul: fits.HDUList | None = None, warn: bool = True) -> WCS | None:
     """Return the celestial WCS described by ``header``, or ``None``.
 
     Lookup-table distortions are read from ``hdul``, the open file the header
@@ -371,7 +425,7 @@ def _wcs_from_header(header: fits.Header, hdul: fits.HDUList | None = None, warn
     import warnings
 
     safe = _safe_wcs_header(header)
-    if _lookup_keywords(safe) and hdul is None:
+    if lookup_keywords(safe) and hdul is None:
         if warn:
             logger.warning("header names lookup-table distortions (CPDIS/D2IM) but not their tables; "
                            "using the WCS without them")
@@ -414,17 +468,15 @@ def load(path: Path, hdu: int | str | None = None, lines: slice | None = None) -
         # Keep the file's pixel type, in the machine's byte order (FITS stores big-endian).
         data = read_pixels(path, image, lines)
         data = data.astype(data.dtype.newbyteorder("="), copy=False)
-        header = image.header.copy()
-        wcs = _wcs_from_header(header, hdul if _lookup_keywords(header) else None)
+        header = _described(hdul, image)
+        wcs = wcs_from_header(header, hdul if lookup_keywords(header) else None)
         mask = None
-        if (mask_hdu := _extension_of(hdul, image, MASK_EXTENSION)) is not None:
+        if (mask_hdu := extension_of(hdul, image, MASK_EXTENSION)) is not None:
             mask = read_pixels(path, mask_hdu, lines).astype(bool)
         uncertainty = None
-        if lines is None and (unc_hdu := _extension_of(hdul, image, UNCERTAINTY_EXTENSION)) is not None:
+        if lines is None and (unc_hdu := extension_of(hdul, image, UNCERTAINTY_EXTENSION)) is not None:
             kind = _UNCERTAINTY_TYPES.get(unc_hdu.header.get("UTYPE", ""), StdDevUncertainty)
             uncertainty = kind(read_pixels(path, unc_hdu))
-        for keyword in _STORAGE_KEYWORDS:
-            header.remove(keyword, ignore_missing=True)
         unit = _unit_from_header(header)
         logger.debug("loaded %s (HDU %d, dtype %s, unit %s)", path, hdul.index(image), data.dtype, unit)
         return CCDData(data, unit=unit, meta=header, wcs=wcs, mask=mask, uncertainty=uncertainty)
@@ -436,7 +488,7 @@ def lines_of(ccd: CCDData, lines: slice) -> CCDData:
                    mask=None if ccd.mask is None else ccd.mask[lines])
 
 
-def _extension_of(hdul: fits.HDUList, image: Any, name: str) -> Any:
+def extension_of(hdul: fits.HDUList, image: Any, name: str, warn: bool = True) -> Any:
     """Return the extension ``name`` (a mask or an uncertainty) of the HDU ``image``, or ``None``.
 
     The only image of a file takes the first one. Where there are several images, it is the one with the
@@ -444,18 +496,19 @@ def _extension_of(hdul: fits.HDUList, image: Any, name: str) -> Any:
     image would leave out the wrong pixels without a word.
     """
     items = list(hdus(hdul))
-    found = [item for item in items if item.name == name]
-    if not found or image.name in (MASK_EXTENSION, UNCERTAINTY_EXTENSION):
+    found = [item for item in items if item.name == name and is_image(item)]
+    if not found or image.name in EXTRAS:
         return None
-    others = [item for item in items if item is not image and _is_image(item) and item.name not in _OWN_EXTENSIONS]
+    others = [item for item in items if item is not image and is_image(item) and item.name not in OWN_EXTENSIONS]
     if not others:
         return found[0]
-    versions = [item.ver for item in found]
-    if len(set(versions)) < len(versions) or image.ver in [item.ver for item in others]:
-        logger.warning("%s: which image each %s extension belongs to is not clear from EXTVER; it is left out",
-                       hdul.filename(), name)
+    mine = [item for item in found if item.ver == image.ver]
+    if len(mine) > 1 or mine and image.ver in [item.ver for item in others]:
+        if warn:
+            logger.warning("%s: which image each %s extension belongs to is not clear from EXTVER; it is left out",
+                           hdul.filename(), name)
         return None
-    return next((item for item in found if item.ver == image.ver), None)
+    return mine[0] if mine else None
 
 
 def _unit_from_header(header: fits.Header) -> u.UnitBase:
@@ -477,7 +530,7 @@ def full_header(ccd: CCDData) -> fits.Header:
 
 def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits.Header:
     """Write ``wcs`` and ``unit`` into ``header`` (changed in place) and return it (see :func:`full_header`)."""
-    if wcs is not None and not _same_wcs(wcs, _wcs_from_header(header, warn=False)):
+    if wcs is not None and not _same_wcs(wcs, wcs_from_header(header, warn=False)):
         # The WCS was changed by a transform: replace every old WCS keyword
         # (CD and PC forms, SIP terms, DSS plate solution, ...). Leaving old
         # keywords next to new ones crashes astropy's wcslib on reading.
@@ -485,7 +538,7 @@ def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits
             header.remove(keyword, ignore_missing=True, remove_all=True)
         header.update(wcs.to_header(relax=True))
     # Lookup-table keywords always follow the WCS object (to_header leaves them out).
-    for keyword in _lookup_keywords(header):
+    for keyword in lookup_keywords(header):
         header.remove(keyword, ignore_missing=True, remove_all=True)
     if wcs is not None and has_lookup_tables(wcs):
         for card in wcs.to_fits(relax=True)[0].header.cards:
@@ -559,7 +612,7 @@ def save(ccd: CCDData, path: Path, overwrite: bool = False, dtype: npt.DTypeLike
     stored as whole numbers.
     """
     Checker.overwrite([path], overwrite)
-    image = _hdus(ccd, path, dtype)
+    image = new_file(ccd, path, dtype)
     path.parent.mkdir(parents=True, exist_ok=True)
     with _writing.replacing(path) as new:
         image.writeto(new)
@@ -567,8 +620,21 @@ def save(ccd: CCDData, path: Path, overwrite: bool = False, dtype: npt.DTypeLike
     logger.debug("saved %s", path)
 
 
-def _hdus(ccd: CCDData, path: Path, dtype: npt.DTypeLike | None = None) -> fits.HDUList:
+def new_file(ccd: CCDData, path: Path, dtype: npt.DTypeLike | None = None) -> fits.HDUList:
     """Return what :func:`save` writes to ``path``; the name tells how the image is compressed."""
+    pixels, header = stored(ccd, path, dtype)
+    if path.name.lower().endswith(".fz"):
+        hdus = [fits.PrimaryHDU(), compressed(pixels, header)]
+    else:
+        hdus = [fits.PrimaryHDU(data=pixels, header=header)]
+    for keyword in ("EXTNAME", "EXTVER"):  # the names an image had in another file
+        hdus[-1].header.remove(keyword, ignore_missing=True)
+    hdus += [hdu for name in EXTRAS if (hdu := extra_hdu(ccd, name, dtype)) is not None]
+    return fits.HDUList([*hdus, *table_hdus(ccd)])
+
+
+def stored(ccd: CCDData, path: Path, dtype: npt.DTypeLike | None = None) -> tuple[npt.NDArray[Any], fits.Header]:
+    """Return the pixels of ``ccd`` in the type they have in the file ``path``, and the header without its storage."""
     data = np.asarray(ccd.data)
     target = np.dtype(dtype) if dtype is not None else smallest_dtype(data)
     # The smallest type is chosen so that everything fits.
@@ -576,20 +642,85 @@ def _hdus(ccd: CCDData, path: Path, dtype: npt.DTypeLike | None = None) -> fits.
     header = full_header(ccd)
     for keyword in _STORAGE_KEYWORDS:
         header.remove(keyword, ignore_missing=True)
-    hdus: list[Any]
-    if path.name.lower().endswith(".fz"):  # fpack: lossless (floats are never quantised)
-        hdus = [fits.PrimaryHDU(), fits.CompImageHDU(data=pixels, header=header,
-                                                     compression_type="GZIP_2", quantize_level=0.0)]
-    else:
-        hdus = [fits.PrimaryHDU(data=pixels, header=header)]
-    if ccd.mask is not None:
-        hdus.append(fits.ImageHDU(data=np.asarray(ccd.mask).astype(np.uint8), name=MASK_EXTENSION))
-    if ccd.uncertainty is not None:
-        unc_dtype = target if dtype is not None and target.kind == "f" else np.dtype(np.float32)
-        unc = fits.ImageHDU(data=np.asarray(ccd.uncertainty.array).astype(unc_dtype), name=UNCERTAINTY_EXTENSION)
-        unc.header["UTYPE"] = type(ccd.uncertainty).__name__
-        hdus.append(unc)
-    if has_lookup_tables(ccd.wcs):
-        hdus.extend(hdu for hdu in ccd.wcs.to_fits(relax=True)[1:] if isinstance(hdu, fits.ImageHDU))
     logger.debug("%s: the pixels are written as %s", path, target)
-    return fits.HDUList(hdus)
+    return pixels, header
+
+
+def compressed(pixels: npt.NDArray[Any], header: fits.Header) -> fits.CompImageHDU:
+    """Return an image as fpack makes it, without loss (floats are never quantised)."""
+    return fits.CompImageHDU(data=pixels, header=header, compression_type="GZIP_2", quantize_level=0.0)
+
+
+def extra_hdu(ccd: CCDData, name: str, dtype: npt.DTypeLike | None = None) -> fits.ImageHDU | None:
+    """Return the extension with the mask or the uncertainty of ``ccd``, or ``None`` when it has none."""
+    if name == MASK_EXTENSION:
+        return None if ccd.mask is None else fits.ImageHDU(data=np.asarray(ccd.mask).astype(np.uint8), name=name)
+    if ccd.uncertainty is None:
+        return None
+    target = np.dtype(dtype) if dtype is not None else None
+    values = np.asarray(ccd.uncertainty.array).astype(target if target is not None and target.kind == "f"
+                                                      else np.float32)
+    hdu = fits.ImageHDU(data=values, name=name)
+    hdu.header["UTYPE"] = type(ccd.uncertainty).__name__
+    return hdu
+
+
+def table_hdus(ccd: CCDData) -> list[fits.ImageHDU]:
+    """Return the tables of the distortions of the WCS, numbered from 1 as its keywords say."""
+    if not has_lookup_tables(ccd.wcs):
+        return []
+    return [hdu for hdu in ccd.wcs.to_fits(relax=True)[1:] if isinstance(hdu, fits.ImageHDU)]
+
+
+# ----- bytes -----------------------------------------------------------------------------
+
+
+def content(hdu: Any, checksum: bool = False) -> memoryview:
+    """Return an HDU as it is written to a file."""
+    stream = io.BytesIO()
+    if isinstance(hdu, fits.PrimaryHDU):
+        fits.HDUList([hdu]).writeto(stream, checksum=checksum)
+        return stream.getbuffer()
+    # astropy writes no extension without a primary HDU
+    fits.HDUList([fits.PrimaryHDU(), hdu]).writeto(stream, checksum=checksum)
+    return stream.getbuffer()[BLOCK:]
+
+
+@contextmanager
+def bytes_of(path: Path | None) -> Iterator[IO[bytes] | None]:
+    """Open a file to read what it holds, unpacked if it is compressed; ``None`` gives nothing."""
+    if path is None:
+        yield None
+        return
+    with open(path, "rb") as file:
+        packed = file.read(3) == b"BZh"
+    stream: Any = Gzip(path) if is_gzip(path) else bz2.open(path) if packed else open(path, "rb")
+    with stream:
+        yield stream
+
+
+def packed_to(path: Path) -> Any:
+    """Open a file to write; its name says how it is compressed, as in astropy."""
+    suffix = path.suffix.lower()
+    return gzip.open(path, "wb") if suffix == ".gz" else bz2.open(path, "wb") if suffix == ".bz2" else open(path, "wb")
+
+
+def copy_bytes(path: Path, stream: IO[bytes], out: IO[bytes], start: int, end: int | None) -> None:
+    """Copy the bytes from ``start`` to ``end`` (``None``: all that are left) of the file ``path``."""
+    left = None if end is None else end - start
+    while True:
+        try:  # an error of the other file is about the disk
+            if not (stream.tell() == start or stream.seek(start) == start):
+                break
+            piece = stream.read(PIECE if left is None else min(PIECE, left))
+            if not piece and left is None and isinstance(stream, Gzip):
+                stream.check()
+        except (OSError, EOFError, zlib.error) as exc:
+            raise FileFormatError(f"{path}: cannot be read as FITS ({exc})") from exc
+        if not piece:
+            if left:
+                raise FileFormatError(f"{path}: the file ends too early, {left} bytes are missing")
+            break
+        out.write(piece)
+        start += len(piece)
+        left = None if left is None else left - len(piece)

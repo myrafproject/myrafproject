@@ -259,8 +259,8 @@ class HeditWindow(ToolWindow):
             return "select files or a group to edit"
         group, paths, whole = chosen
         if whole:
-            return f"applies to all {len(paths)} file(s) of {self.main.files.name(group)}"
-        return f"applies to {len(paths)} file(s)"
+            return f"applies to all {len(paths)} image(s) of {self.main.files.name(group)}"
+        return f"applies to {len(paths)} image(s)"
 
     def _update_buttons(self) -> None:
         refusal = self._refusal()
@@ -310,10 +310,10 @@ class HeditWindow(ToolWindow):
         paths = chosen[1]  # fixed now: a later selection does not change what this edit changes
         count = len(paths)
         if not self.confirmed:
-            if not self.ask(f"{action} in {count} file(s)? This changes the files themselves."):
+            if not self.ask(f"{action} in {count} image(s)? This changes the files themselves."):
                 return None
             self.confirmed = True
-        dialog = JobDialog(self.main, self.main.jobs, self.title, f"{action} in {count} file(s)…", count)
+        dialog = JobDialog(self.main, self.main.jobs, self.title, f"{action} in {count} image(s)…", count)
         self.dialog = dialog
         self._update_buttons()
         typed = self._typed()
@@ -340,7 +340,7 @@ class HeditWindow(ToolWindow):
         elif result.failed:
             names = ", ".join(f"{path.name} ({reason})" for path, reason in result.failed[:3])
             more = f" and {len(result.failed) - 3} more" if len(result.failed) > 3 else ""
-            self.main.show_message(f"{action}: {len(result.failed)} file(s) failed: {names}{more}", error=True)
+            self.main.show_message(f"{action}: {len(result.failed)} image(s) failed: {names}{more}", error=True)
         # success says nothing: the refreshed table shows the result
 
     def _failed(self, action: str, exc: BaseException) -> None:

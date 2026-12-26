@@ -215,7 +215,7 @@ def test_shift(form: Any, window: MainWindow, qtbot: Any, files: list[Path], tmp
     ui.amount.setText("-30")
     ui.unit.setCurrentIndex(1)
     assert _run(form, qtbot) is None and len(form.asked) == 1
-    assert "MY-DATE written to 2 file(s)" in _messages(window)
+    assert "MY-DATE written to 2 image(s)" in _messages(window)
     assert [fits.getheader(path)["MY-DATE"] for path in files] == ["2020-01-01T19:30:00.000", "2020-01-01T20:30:00.000"]
 
     ui.shiftKey.setEditText("date-end")

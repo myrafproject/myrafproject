@@ -258,7 +258,7 @@ def test_hedit_set_delete_and_history(capsys: pytest.CaptureFixture[str], star_f
 
 def test_hedit_in_place(capsys: pytest.CaptureFixture[str], star_file: Path) -> None:
     code, _, err = run(capsys, "hedit", str(star_file), "-k", "OBSERVER", "-v", "Ali", "-c", "MYRaf adds it")
-    assert code == 0 and "changed 1 file(s) in place" in err
+    assert code == 0 and "changed 1 image(s) in place" in err
     header = fits.getheader(star_file)
     assert header["OBSERVER"] == "Ali" and header.comments["OBSERVER"] == "MYRaf adds it"
     code, _, err = run(capsys, "hedit", str(star_file), "-k", "A", "-v", "1", "--overwrite")
@@ -360,7 +360,7 @@ def test_hcalc_timing_writes_in_place_unless_dry_run(capsys: pytest.CaptureFixtu
     code, out, err = run(capsys, "hcalc", "timing", str(star_file), *site, "--iraf-keys", "-f", "json")
     header = fits.getheader(star_file)
     assert list(rows(out)[0]) == ["image", "JD", "HJD", "MY-BJD", "AIRMASS", "altitude"]
-    assert code == 0 and "changed 1 file(s) in place" in err and header["JD"] == pytest.approx(rows(out)[0]["JD"])
+    assert code == 0 and "changed 1 image(s) in place" in err and header["JD"] == pytest.approx(rows(out)[0]["JD"])
 
 
 @pytest.mark.parametrize("command", [("timing", "--site", "40", "30", "0", "--target", "05:41:00 -02:27:00"),
@@ -948,7 +948,7 @@ def test_image_commands_change_files_in_place(capsys: pytest.CaptureFixture[str]
     assert code == 0 and copied.shape == (shape[0] // 2, shape[1] // 2)
     assert fits.getdata(star_file, memmap=False).shape == shape
     code, _, err = run(capsys, "bin", str(star_file), "--factor", "2")
-    assert code == 0 and "changed 1 file(s) in place" in err
+    assert code == 0 and "changed 1 image(s) in place" in err
     assert fits.getdata(star_file, memmap=False).shape == (shape[0] // 2, shape[1] // 2)
     code, _, err = run(capsys, "crop", str(star_file), "--x", "0", "--y", "0", "--width", "2", "--height", "2",
                        "--overwrite")
@@ -1024,7 +1024,7 @@ def test_a_file_is_taken_once(capsys: pytest.CaptureFixture[str], tmp_path: Path
     given = ("x2.fits", str(tmp_path / "x*.fits"), "./x1.fits")
     code, out, err = run(capsys, "stat", *given, "--format", "json")
     assert code == 0 and [Path(row["image"]).name for row in rows(out)] == ["x2.fits", "x1.fits"]
-    assert "left out 2 file(s) that were given more than once" in err
+    assert "left out 2 image(s) that were given more than once" in err
     code, _, err = run(capsys, "combine", *given, "--output", "mean.fits", "-q")
     assert code == 0 and np.all(fits.getdata("mean.fits") == 15) and not err
 

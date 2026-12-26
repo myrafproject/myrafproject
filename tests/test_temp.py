@@ -192,7 +192,7 @@ def test_analyze_restore_and_clean(temp_folder: Path) -> None:
     assert table["size"][0] > 0 and table["date"][0] == "2026-12-01T10:00:00+00:00"
     restored = FitsArray.restore(old.name)
     assert len(restored) == 2 and [float(image.data()[0, 0]) for image in restored] == [1.0, 2.0]
-    assert restored._names == ["frame1.fits", "frame2.fits"]
+    assert [name.file for name in restored._names] == ["frame1.fits", "frame2.fits"]
     assert FitsArray.restore(old.name, batch=1).files() == restored.files()
     with pytest.raises(ValueError, match="batches 1 to 1, not 2"):
         FitsArray.restore(old.name, batch=2)

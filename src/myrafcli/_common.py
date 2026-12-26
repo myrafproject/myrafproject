@@ -42,7 +42,10 @@ def add_command(subparsers: Any, name: str, func: Handler, help: str,
 # ----- shared options ---------------------------------------------------------------
 
 
-def add_files(parser: argparse.ArgumentParser, help: str = "FITS files: paths or patterns (*, ?, [...], **)") -> None:
+FILES = "FITS files: paths or patterns (*, ?, [...], **); 'mosaic.fits[2]' is only HDU 2 of a file with several images"
+
+
+def add_files(parser: argparse.ArgumentParser, help: str = FILES) -> None:
     """Add the ``file`` argument: one or more paths or patterns, and the options for reading them."""
     parser.add_argument("file", nargs="+", help=help)
     add_run(parser)
@@ -115,9 +118,9 @@ def add_resampling(parser: argparse.ArgumentParser) -> None:
 
 
 def load(args: argparse.Namespace) -> FitsArray:
-    """Return the images named by ``args.file`` (paths or patterns), in order.
+    """Return the images named by ``args.file`` (paths or patterns), in order; all of a file with several.
 
-    A file that is named more than once, however its path is written, is taken
+    An image that is named more than once, however its path is written, is taken
     once, where it comes first: ``combine`` would count it twice.
     """
     from myraflib.fitsarray import FitsArray
@@ -125,9 +128,9 @@ def load(args: argparse.Namespace) -> FitsArray:
     images = FitsArray([], progress=progress(args), workers=args.workers)
     for pattern in args.file:
         images.merge(FitsArray.from_pattern(pattern))
-    first = {path: position for position, path in reversed(list(enumerate(images.files())))}
+    first = {label: position for position, label in reversed(list(enumerate(images.labels())))}
     if len(first) < len(images):
-        note(args, f"left out {len(images) - len(first)} file(s) that were given more than once")
+        note(args, f"left out {len(images) - len(first)} image(s) that were given more than once")
     return images[sorted(first.values())]
 
 
@@ -137,13 +140,13 @@ def progress(args: argparse.Namespace) -> bool:
 
 
 def open_image(path: str) -> Fits:
-    """Return the one image in ``path`` (a reference, a master frame...)."""
+    """Return the one image in ``path`` (a reference, a master frame...), which may name one of several."""
     from myraflib.fits import Fits
 
-    file = Path(path).expanduser()
-    if not file.is_file():
-        raise FileNotFoundError(f"no such file: {path}")
-    return Fits.from_path(file)
+    try:
+        return Fits.from_path(Path(path).expanduser())
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"no such file: {path}") from exc
 
 
 def positions(args: argparse.Namespace, required: bool = True) -> Any:
@@ -211,11 +214,11 @@ def write_images(args: argparse.Namespace, images: FitsArray,
         if args.overwrite:
             raise UsageError("--overwrite needs --output-dir (without it the files themselves are changed)")
         run(images, None)
-        note(args, f"changed {len(images)} file(s) in place")
+        note(args, f"changed {len(images)} image(s) in place")
         return 0
     from myraflib.fitsarray import replace_files
 
-    made = (replace_files(args.output_dir, lambda folder: run(images, folder)) if args.overwrite
+    made = (replace_files(args.output_dir, lambda folder: run(images, folder), images) if args.overwrite
             else run(images, args.output_dir))
     note(args, f"wrote {len(made)} image(s) to {args.output_dir}")
     return 0

@@ -46,10 +46,11 @@ GROUP, FILE, STAT = "group", "file", "stat"
 
 @dataclass
 class Imported:
-    """A file read by an import, with its statistics."""
+    """An image read by an import, with its statistics; ``name`` is the extension's, for one of several in a file."""
 
     path: Path
     stats: dict[str, Any]
+    name: str = ""
 
 
 def format_value(value: Any) -> str:
@@ -216,7 +217,7 @@ class FileTree(QtCore.QObject):
         font.setBold(True)
         group.setFont(0, font)
         for entry in entries:
-            group.addChild(self._file_item(entry.path, entry.stats))
+            group.addChild(self._file_item(entry))
         self.tree.blockSignals(True)
         if index is None:
             self.tree.addTopLevelItem(group)
@@ -230,12 +231,13 @@ class FileTree(QtCore.QObject):
         group.setExpanded(True)
         return group
 
-    def _file_item(self, path: Path, stats: dict[str, Any]) -> QtWidgets.QTreeWidgetItem:
-        item = QtWidgets.QTreeWidgetItem([path.name, ""])
+    def _file_item(self, entry: Imported) -> QtWidgets.QTreeWidgetItem:
+        item = QtWidgets.QTreeWidgetItem([entry.path.name + (f"  {entry.name}" if entry.name else ""), ""])
         item.setData(0, KIND, FILE)
-        item.setData(0, PATH, str(path))
-        item.setToolTip(0, str(path))
-        for key, value in stats.items():
+        item.setData(0, PATH, str(entry.path))
+        item.setData(0, NAME, entry.name)
+        item.setToolTip(0, str(entry.path))
+        for key, value in entry.stats.items():
             row = QtWidgets.QTreeWidgetItem([key, format_value(value)])
             row.setData(0, KIND, STAT)
             row.setData(1, VALUE, value)
@@ -421,7 +423,8 @@ class FileTree(QtCore.QObject):
         made = []
         for offset, (values, positions) in enumerate(split(headers, keys).items()):
             labels = [f"no {key}" if value is None else str(value) for key, value in zip(keys, values, strict=True)]
-            entries = [Imported(paths[index], self.stats(files[index])) for index in positions]
+            entries = [Imported(paths[index], self.stats(files[index]), files[index].data(0, NAME))
+                       for index in positions]
             made.append(self.add_group(entries, name=" · ".join([name, *labels]), index=position + offset))
         return made
 

@@ -281,7 +281,7 @@ def test_solves_the_files_themselves(window: MainWindow, qtbot: Any, plain: list
     form.form.apiKey.setText(f" {SECRET} ")
     _run(form, qtbot)
     assert astrometry_net.calls == [("sources", SECRET, 120)] * 2
-    assert "Astrometry: changed 2 file(s)" in _messages(window)
+    assert "Astrometry: changed 2 image(s)" in _messages(window)
     for path in plain:
         header = fits.getheader(path)
         assert WCS(header).has_celestial and header["CRVAL1"] == 85.25 and header["OBJECT"] == path.stem

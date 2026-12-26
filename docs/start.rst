@@ -118,7 +118,7 @@ As in Python, an operation changes the file itself, unless it is told where to w
    $ myraf bin horsehead.fits --factor 2 --output-dir binned
    wrote 1 image(s) to binned
    $ myraf hedit horsehead.fits --key OBSERVER --value "A. Reader"
-   changed 1 file(s) in place
+   changed 1 image(s) in place
 
 ``myraf --help`` lists the commands, and ``myraf bin --help`` the options of one.
 

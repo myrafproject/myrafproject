@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from astropy.table import Table
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from myrafgui import style
+from myrafgui import references, style
 from myrafgui.jobs import Job, JobFunction
 from myrafgui.ui.ui_base_form import Ui_BaseForm
 from myraflib.config import config
@@ -102,8 +102,8 @@ def name_entries(widget: QtWidgets.QComboBox, names: Sequence[Any]) -> None:
 
 
 def copies_in(folder: Path, paths: Sequence[Path]) -> list[Path]:
-    """Return the files that copies of the images ``paths`` are written to in ``folder``: each has the image's name."""
-    return [folder / path.resolve().name for path in paths]  # the library follows links
+    """Return the files that copies of the images ``paths`` are written to in ``folder``: each has its file's name."""
+    return [folder / file.name for file in references.files_of(paths)]  # images of one file stay in one
 
 
 def read_number(text: str, name: str) -> float:
@@ -212,7 +212,7 @@ class BaseForm(ToolWindow):
             self.main.show_table(result, f"{self.title} · {self.subject}")
         elif isinstance(result, FitsArray):
             did = "changed" if self.save_to is None else f"wrote to {self.save_to.name}:"
-            self.main.show_message(f"{self.title}: {did} {len(result)} file(s)")
+            self.main.show_message(f"{self.title}: {did} {len(result)} image(s)")
 
     def show_marked(self, table: Any) -> ResultWindow:
         """Show ``table`` with its positions marked on the images; open a viewer if none has one of the files."""
@@ -265,8 +265,8 @@ class BaseForm(ToolWindow):
             self.ui.summary.setText("select files or a group")
         else:
             group, paths, whole = chosen
-            self.ui.summary.setText(f"applies to all {len(paths)} file(s) of {self.main.files.name(group)}" if whole
-                                    else f"applies to {len(paths)} file(s)")
+            self.ui.summary.setText(f"applies to all {len(paths)} image(s) of {self.main.files.name(group)}" if whole
+                                    else f"applies to {len(paths)} image(s)")
 
     def confirm(self, text: str) -> tuple[bool, bool]:
         """Ask the user; return whether they said yes, and whether to stop asking (tests replace this)."""
@@ -316,25 +316,24 @@ class BaseForm(ToolWindow):
         except ValueError as exc:
             self.main.show_error(self.title, exc)
             return None
-        if in_place and not self._may_change(len(paths)):
+        if in_place and not self._may_change(len(references.files_of(paths))):
             return None
         there = self._may_replace([] if save_to is None else [save_to] if self.one_file else copies_in(save_to, paths))
         if there is None:
             return None
         self.main.store(self.values())
         self.save_to, self.paths = save_to, paths
-        self.subject = name if whole else paths[0].name if len(paths) == 1 else f"{len(paths)} files of {name}"
+        self.subject = name if whole else paths[0].name if len(paths) == 1 else f"{len(paths)} images of {name}"
 
         def work(progress: Progress, cancel: CancelEvent) -> Any:
             images = FitsArray.from_paths(paths, progress=progress, cancel=cancel)
             if save_to is not None and there and not self.one_file:
-                return replace_files(save_to, lambda folder: operation(images, folder))
+                return replace_files(save_to, lambda folder: operation(images, folder), images)
             return operation(images, save_to) if writes else operation(images)
 
         def result(value: Any) -> None:
             if save_to is not None and isinstance(value, FitsArray):
-                files = [path for path in value.files() if path is not None]
-                self.main.add_files(files, f"{self.title} · {save_to.name}")
+                self.main.add_files(references.of_images(value), f"{self.title} · {save_to.name}")
             self.done(value)
 
         if not writes or self.one_file:  # one file is written at the very end, and ``done`` shows it

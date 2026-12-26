@@ -8,6 +8,9 @@ What all commands share
    >>> for number, band in enumerate("VRVR", start=1):
    ...     image = Fits.sample().crop(60 * number, 100, 200, 150).hedit("FILTER", band)
    ...     image = image.save(f"night{number}.fits")
+   >>> from astropy.io import fits
+   >>> chips = [fits.ImageHDU(image.crop(75 * n, 0, 70, 150, save_to=f"chip{n}").data(), name=f"im{n + 1}") for n in (0, 1)]
+   >>> fits.HDUList([fits.PrimaryHDU(), *chips]).writeto("mosaic.fits")
 
 Choosing files
 --------------
@@ -34,12 +37,31 @@ Changing files, or writing copies
    $ myraf bin "night*.fits" --factor 2 --output-dir binned
    wrote 4 image(s) to binned
    $ myraf bin night4.fits --factor 2
-   changed 1 file(s) in place
+   changed 1 image(s) in place
 
 A copy has the name of its file. The folder is made if needed. If one of the files is there already, the command stops and
 writes nothing, unless you add ``--overwrite``. Then the old files are replaced when all the copies are ready; if the command
 fails, they stay as they were.
-A file that you name twice, for example with two patterns, is taken once.
+An image that you name twice, for example with two patterns, is taken once.
+
+Files with several images
+-------------------------
+
+Some cameras write one file for several CCDs, with an image in each extension. A command takes all of them. In tables and
+messages each has the number of its extension, as in IRAF; the primary HDU is 0. Use that name to take only one. The name of
+the extension works, too: ``mosaic.fits[im2]``, or ``mosaic.fits[sci,2]`` with its ``EXTVER``. Put it in quotes, because
+brackets mean something else to the shell.
+
+.. code-block:: console
+
+   $ myraf stat mosaic.fits --format csv > chips.csv
+   $ myraf arith "mosaic.fits[2]" add 100
+   changed 1 image(s) in place
+   $ myraf arith mosaic.fits sub "mosaic.fits[1]" --output-dir difference
+   wrote 2 image(s) to difference
+
+If the file itself changes, only that image does: the other extensions, tables too, stay as they are. Copies are written as
+the file was given, ``difference/mosaic.fits`` with both images. A copy has only the images you chose, and no tables.
 
 Tables
 ------

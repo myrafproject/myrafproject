@@ -18,9 +18,9 @@ Every operation of MYRaf writes what it did to the header, with the version and 
 .. code-block:: console
 
    $ myraf bin horsehead.fits --factor 2
-   changed 1 file(s) in place
+   changed 1 image(s) in place
    $ myraf arith horsehead.fits mul 2
-   changed 1 file(s) in place
+   changed 1 image(s) in place
    $ myraf history horsehead.fits
           image                                          history
    -------------------- --------------------------------------------------------------------------

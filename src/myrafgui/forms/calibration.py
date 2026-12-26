@@ -21,6 +21,7 @@ from PySide6 import QtWidgets
 from myrafgui import style
 from myrafgui.choosing import ImageBox
 from myrafgui.forms.base import BaseForm, Operation, read_number
+from myrafgui.references import files_of
 from myrafgui.ui.ui_ccdproc import Ui_CCDProc
 from myrafgui.ui.ui_combine import Ui_Combine
 from myrafgui.ui.ui_cosmic_clean import Ui_CosmicClean
@@ -189,7 +190,7 @@ class CombineForm(BaseForm):
             raise ValueError("give the file to write in \"Save as\"")
         if file.is_dir():
             raise ValueError(f"{file} is a folder: give a file name")
-        if chosen is not None and file.resolve() in [path.resolve() for path in chosen[1]]:
+        if chosen is not None and file.resolve() in files_of(chosen[1]):
             raise ValueError(f"{file.name} is one of the files combined: give another name")
         name, replace = "combine" if kind == "plain" else f"{kind}_combine", file.exists()
         return lambda images, save_to: getattr(images, name)(save_to, overwrite=replace, **options)

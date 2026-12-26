@@ -15,6 +15,7 @@ from astropy.table import Table
 from PySide6 import QtWidgets
 
 from myrafgui.forms.base import BaseForm, Operation, copies_in, name_entries, read_number
+from myrafgui.references import files_of
 from myrafgui.ui.ui_detection import Ui_Detection
 from myrafgui.widgets import align_labels
 
@@ -84,7 +85,7 @@ class DetectionForm(BaseForm):
             if folder is None:
                 return lambda images: images.background_level(**mesh)
             paths = chosen[1] if chosen is not None else []
-            if {path.resolve() for path in copies_in(folder, paths)} & {path.resolve() for path in paths}:
+            if {path.resolve() for path in copies_in(folder, paths)} & set(files_of(paths)):
                 raise ValueError("the maps would replace the images themselves: choose another folder")
             rms = form.map.currentData()
             return lambda images, save_to: images.background_map(save_to, **mesh, rms=rms)
@@ -119,4 +120,4 @@ class DetectionForm(BaseForm):
             return
         self.show_marked(result)
         with_some = len(set(result["image"]))
-        self.main.show_message(f"Detection: {len(result)} {self.found} on {with_some} of {len(self.paths)} file(s)")
+        self.main.show_message(f"Detection: {len(result)} {self.found} on {with_some} of {len(self.paths)} image(s)")

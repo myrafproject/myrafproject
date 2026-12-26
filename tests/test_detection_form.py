@@ -105,7 +105,7 @@ def _same(found: Any, expected: QTable) -> None:
 def test_daofind_finds_and_marks_the_stars(window: MainWindow, qtbot: Any, files: list[Path]) -> None:
     table = _found(window, qtbot)
     _same(table.model.table, FitsArray.from_paths(files).daofind())
-    assert "Detection: 7 stars on 2 of 3 file(s)" in _messages(window)
+    assert "Detection: 7 stars on 2 of 3 image(s)" in _messages(window)
     assert table.marks is not None and window.layers.marks == [table.marks]
     assert table.ui.marksButton.isChecked() and not table.ui.marksButton.icon().isNull()
     (viewer,) = window.viewers()  # opened to show the marks

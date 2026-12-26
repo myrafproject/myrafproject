@@ -231,7 +231,7 @@ def test_tracking_follows_the_stars(window: MainWindow, qtbot: Any, files: list[
     assert line is not None and line.placeholderText() == "n1.fits, where the stars were marked"
     table = _run(form, qtbot)
     _same(table, FitsArray.from_paths(files).photometry(points, track=True, reference=1))
-    assert table is not None and "Photometry: 3 file(s): 3 matched" in _messages(window)
+    assert table is not None and "Photometry: 3 image(s): 3 matched" in _messages(window)
     plain = table.model.plain
     for path, shift in zip(files, SHIFTS, strict=True):
         rows = plain[plain["file"] == str(path)]

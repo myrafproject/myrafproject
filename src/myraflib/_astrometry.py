@@ -341,7 +341,7 @@ def _compressed_fits(ccd: CCDData) -> bytes:
 
 def _with_wcs(ccd: CCDData, wcs_header: fits.Header) -> CCDData:
     """Return a copy of ``ccd`` whose WCS comes from ``wcs_header``."""
-    wcs = _storage._wcs_from_header(wcs_header)
+    wcs = _storage.wcs_from_header(wcs_header)
     if wcs is None:
         raise SolveError("astrometry.net returned a header without a usable WCS")
     wcs.pixel_shape = (ccd.shape[1], ccd.shape[0])

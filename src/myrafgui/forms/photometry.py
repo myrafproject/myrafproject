@@ -178,4 +178,4 @@ class PhotometryForm(BaseForm):
             window.show_marks()
             counts = Counter(result.meta["tracking"].values())
             placed = ", ".join(f"{counts[how]} {words}" for how, words in PLACED.items() if counts[how])
-            self.main.show_message(f"{self.title}: {len(self.paths)} file(s): {placed}")
+            self.main.show_message(f"{self.title}: {len(self.paths)} image(s): {placed}")

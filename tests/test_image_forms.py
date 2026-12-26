@@ -91,7 +91,7 @@ def test_a_number(window: MainWindow, qtbot: Any, files: list[Path]) -> None:
     form.form.reverse.setChecked(True)
     assert form.form.formula.text() == "100 − each image"
     _run(form, qtbot)
-    assert _values(files) == [90, 80, 60] and "Arithmetic: changed 3 file(s)" in _messages(window)
+    assert _values(files) == [90, 80, 60] and "Arithmetic: changed 3 image(s)" in _messages(window)
     assert config.get("operations.arithmetic.operation") == 1
     assert config.get("operations.arithmetic.default_value") == 100
 
@@ -253,7 +253,7 @@ def test_align_onto_the_first(star_window: MainWindow, qtbot: Any, stars: list[P
     reference = Fits.from_path(stars[0]).data()
     assert _off(stars[1], reference) > 1.5
     _run(form, qtbot)
-    assert "Align: changed 3 file(s)" in _messages(star_window)
+    assert "Align: changed 3 image(s)" in _messages(star_window)
     assert max(_off(path, reference) for path in stars) < 1.0
     assert "align(reference=" in Fits.from_path(stars[1]).history()[-1]
 

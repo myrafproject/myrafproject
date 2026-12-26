@@ -14,7 +14,7 @@ import logging
 import threading
 from importlib import resources
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +29,8 @@ from astropy.time import Time
 from photutils.background import Background2D
 
 from myraflib import (
-    _arith, _astrometry, _calibration, _detection, _geometry, _header, _imcombine, _photometry, _plotting, _storage,
-    _timing,
+    _arith, _astrometry, _calibration, _detection, _extensions, _geometry, _header, _imcombine, _photometry, _plotting,
+    _storage, _timing,
 )
 from myraflib._ccd import ccd_like
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
@@ -63,7 +63,8 @@ class Fits:
         self._path = Path(path).resolve() if path is not None else None
         self._ccd = ccd
         self._hdu = hdu
-        self._label = str(self._path) if self._path is not None else _next_memory_label()
+        self._label = (_next_memory_label() if self._path is None
+                       else str(self._path) if hdu is None else f"{self._path}[{hdu}]")
         self._dead_reported = False  # only of a master flat that a batch uses (see _flat_for_batch)
 
     def __getstate__(self) -> dict[str, Any]:
@@ -82,13 +83,41 @@ class Fits:
         """Return the image in the FITS file ``path``; it is read when first needed.
 
         The file may be compressed: ``.gz``, ``.bz2``, or ``.fz`` as fpack makes. When it has
-        several extensions, the first one with an image is used, or the one ``hdu`` says, a
-        number or a name. The planes of a cube are read with :meth:`FitsArray.from_cube`.
+        several extensions, ``hdu`` says which one, by its number or its name (``"SCI,2"`` for a name
+        with its ``EXTVER``). ``mosaic.fits[2]``, as in IRAF, does the same. Without either it is the
+        first one with an image; when there are more, a warning says so, and
+        :meth:`FitsArray.from_paths` gives all of them. An extension with ``INHERIT = T`` has the
+        keywords of the primary header too. The planes of a cube are read with
+        :meth:`FitsArray.from_cube`.
         """
-        file = Path(path)
+        file, hdu = _extensions.named(path, hdu)
         if not file.is_file():
-            raise FileNotFoundError(f"{file} does not exist")
-        return cls(path=file, hdu=hdu)
+            raise FileNotFoundError(f"{Path(path)} does not exist")
+        numbers, cubes = _extensions.numbers(file)
+        if hdu is not None:
+            with suppress(FileFormatError):  # reading it says what is wrong
+                hdu = _extensions.number(file, hdu)
+            return cls(path=file, hdu=numbers.get(hdu, hdu) if isinstance(hdu, int) else hdu)
+        if not numbers or cubes and min(cubes) < min(numbers):
+            return cls(path=file)
+        if len(numbers) > 1:
+            first, second, *_ = numbers
+            logger.warning("%s has %d images, and this is the first one, %s[%d]; use FitsArray.from_paths for all of "
+                           "them, or say which one, as in %s[%d]", file.name, len(numbers), file.name, first, file.name,
+                           second)
+        return cls(path=file, hdu=next(iter(numbers.values())))
+
+    @classmethod
+    def _all_in(cls, path: str | Path) -> list[Fits]:
+        """Return every image in the file ``path``. One that cannot be read gives one image, which says why."""
+        file, hdu = _extensions.named(path, None)
+        if hdu is not None or not file.is_file():
+            return [cls.from_path(path)]
+        numbers, cubes = _extensions.numbers(file)
+        if numbers and cubes:
+            logger.warning("%s: HDU %s is a cube and is left out; read it with FitsArray.from_cube", file.name,
+                           ", ".join(map(str, cubes)))
+        return [cls(path=file, hdu=hdu) for hdu in numbers.values()] or [cls(path=file)]
 
     @classmethod
     def from_data_header(cls, data: npt.ArrayLike, header: fits.Header | None = None) -> Fits:
@@ -106,7 +135,7 @@ class Fits:
             raise FileFormatError(f"an image needs 2-D data, got {array.ndim}-D")
         new_header = _header.copied(header)
         ccd = CCDData(array, unit=_storage._unit_from_header(new_header), meta=new_header,
-                      wcs=_storage._wcs_from_header(new_header))
+                      wcs=_storage.wcs_from_header(new_header))
         if header is None:
             _header.add_entry(ccd.meta, _header.make_entry("from_data_header", {"data": array, "header": None}))
         return cls(ccd=ccd)
@@ -151,8 +180,17 @@ class Fits:
         return self._path
 
     @property
+    def hdu(self) -> int | str | None:
+        """Which HDU of its file the image is, when the file has several images; ``None`` for the only one."""
+        return self._hdu
+
+    @property
     def label(self) -> str:
-        """The image's name in tables and messages: the path of its file, or ``memory_N`` without one."""
+        """The image's name in tables and messages: the path of its file, or ``memory_N`` without one.
+
+        One of several images in a file has the number of its HDU too, as in IRAF: ``mosaic.fits[2]``.
+        :meth:`from_path` takes such a name.
+        """
         return self._label
 
     def __repr__(self) -> str:
@@ -361,7 +399,7 @@ class Fits:
         """
         file = Path(path)
         _storage.save(self._loaded(), file, overwrite=overwrite, dtype=dtype)
-        return Fits.from_path(file)
+        return Fits(path=file)
 
     # ----- operations ---------------------------------------------------
 
@@ -410,7 +448,7 @@ class Fits:
                   if (key in old) != (key in new) or (key in new and new[key] != old[key])}
         changed: dict[str, Any] = {"unit": _storage._unit_from_header(new), "meta": new}
         if any(_storage.is_wcs_keyword(key) for key in edited):
-            changed["wcs"] = _storage._wcs_from_header(new)
+            changed["wcs"] = _storage.wcs_from_header(new)
         if ccd.mask is not None:
             changed["mask"] = ccd.mask.copy()
         if ccd.uncertainty is not None:  # a copy, in the unit of the new header
@@ -432,17 +470,21 @@ class Fits:
 
         - ``save_to`` (a folder): ``result`` is written there under this image's
           file name (``memory_N.fits`` if it has none; an existing file is
-          refused) and returned read from there; this image is unchanged.
+          refused) and returned read from there; this image is unchanged. An image
+          in an extension stays in one, after the primary header of its file.
         - An image only in memory takes ``result``'s data and header.
-        - An image from a file has its file rewritten: only the header when the
-          pixels, mask and uncertainty are unchanged, else the whole file
-          (see ``_storage.rewrite``). It is read again when next needed.
+        - An image from a file is changed there: only the header when the pixels,
+          mask and uncertainty are unchanged, else the image too (see
+          ``_extensions.rewrite``). It is read again when next needed.
         """
         if save_to is not None:
-            folder = Path(save_to)
-            folder.mkdir(parents=True, exist_ok=True)
-            name = self._path.name if self._path is not None else f"{self._label}.fits"
-            return result.save(folder / name)
+            if self._path is None:
+                return result.save(Path(save_to) / f"{self._label}.fits")
+            target, place = Path(save_to) / self._path.name, self._place()
+            if place is None:
+                return result.save(target)
+            _extensions.write_copy(target, self._path, {place: result._loaded})
+            return Fits(path=target)
         new = result._loaded()
         if self._path is None:
             self._ccd = new
@@ -451,10 +493,26 @@ class Fits:
             header = _storage.full_header(new)
             _storage.update_header(self._path, self._hdu, lambda _: header)
         else:
-            _storage.rewrite(new, self._path, self._hdu)
-            self._hdu = None  # the file now holds this one image
+            _extensions.rewrite(self._path, {self._number(): lambda: new})
         self._ccd = None
         return self
+
+    def _number(self) -> int | None:
+        """Return the number of the image's HDU; ``None`` for the first one of its file."""
+        assert self._path is not None
+        return _extensions.number(self._path, self._hdu) if isinstance(self._hdu, str) else self._hdu
+
+    def _place(self) -> int | None:
+        """Return the number of the image's HDU when a copy has to be written as its file is, with a primary header.
+
+        ``None``: the file is this image, and so is a copy.
+        """
+        assert self._path is not None
+        with suppress(FileFormatError, OSError):
+            found = _extensions.contents(self._path)
+            if not found.plain and found.images:
+                return found.images[0].hdu if self._hdu is None else self._number()
+        return None
 
     def _derived(self, ccd: CCDData, method: str, params: dict[str, Any]) -> Fits:
         """Return a new unsaved ``Fits`` for ``ccd`` with a history entry for ``method``."""

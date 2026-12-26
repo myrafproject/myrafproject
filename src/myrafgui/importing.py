@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from myrafgui import references
 from myrafgui.filetree import STATS, Imported
 from myrafgui.jobs import Job, Reporter
 from myrafgui.messages import error_text
@@ -28,15 +29,16 @@ FILE_FILTER = "FITS files (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fits.bz2 *.fi
 
 @dataclass
 class ImportResult:
-    """What an import read: the files with their statistics, the files that failed, and whether it was cancelled."""
+    """What an import read: the images with their statistics, what failed, how many files, and if it was cancelled."""
 
     entries: list[Imported] = field(default_factory=list)
     failed: list[tuple[Path, str]] = field(default_factory=list)
+    files: int = 0
     cancelled: bool = False
 
 
 def read_files(paths: Sequence[Path], progress: Reporter, cancel: threading.Event) -> ImportResult:
-    """Read each file's statistics (``imstat``), in order, until done or ``cancel`` is set."""
+    """Read the statistics (``imstat``) of every image of each file, in order, until done or ``cancel`` is set."""
     result = ImportResult()
     progress.start("Importing", [len(paths)])
     try:
@@ -44,13 +46,17 @@ def read_files(paths: Sequence[Path], progress: Reporter, cancel: threading.Even
             if cancel.is_set():
                 result.cancelled = True
                 break
+            known = path
             try:
-                table = Fits.from_path(path).imstat()
+                for known in references.in_file(path):
+                    image = Fits.from_path(known)
+                    table = image.imstat()
+                    name = str(image.pure_header().get("EXTNAME", "")) if image.hdu is not None else ""
+                    result.entries.append(Imported(known, {key: table[key][0] for key in STATS}, name))
             except Exception as exc:
-                logger.warning("cannot import %s: %s", path, exc)
-                result.failed.append((path, error_text(exc)))
-            else:
-                result.entries.append(Imported(path, {key: table[key][0] for key in STATS}))
+                logger.warning("cannot import %s: %s", known, exc)
+                result.failed.append((known, error_text(exc)))
+            result.files += 1
             progress.advance(0)
     finally:
         progress.close()
@@ -94,7 +100,7 @@ class ImportDialog(JobDialog):
             window.files.add_group(result.entries)
         parts = []
         if result.cancelled:
-            parts.append(f"Cancelled: imported {len(result.entries)} of {len(self.paths)} files")
+            parts.append(f"Cancelled: imported {result.files} of {len(self.paths)} files")
         if result.failed:
             names = ", ".join(path.name for path, _ in result.failed[:3])
             more = "" if len(result.failed) <= 3 else f" and {len(result.failed) - 3} more"

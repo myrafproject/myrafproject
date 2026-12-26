@@ -19,7 +19,7 @@ from astropy.nddata import CCDData, InverseVariance, StdDevUncertainty, Variance
 from astropy.table import QTable
 from astropy.wcs import WCS
 
-from myraflib import _readers, _storage, _writing
+from myraflib import _extensions, _readers, _storage, _writing
 from myraflib.errors import FileFormatError, OverwriteError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
@@ -361,7 +361,8 @@ def test_each_image_of_a_file_has_its_own_mask_and_uncertainty(tmp_path: Path) -
     assert third.mask is None and third.uncertainty is None
     assert _storage.load(path, hdu="MASK").mask is None  # a mask that is looked at itself has none
     copy = Fits.from_path(path, hdu=4).imarith(1, "+", save_to=tmp_path / "out")
-    assert copy.path is not None and not np.any(fits.getdata(copy.path, "MASK"))
+    ccd = copy.ccd()
+    assert ccd.mask is not None and not ccd.mask.any() and ccd.uncertainty.array[0, 0] == 5
 
 
 @pytest.mark.parametrize("extensions", [
@@ -660,7 +661,7 @@ def test_in_place_header_only_keeps_the_pixels_on_disk(tmp_path: Path, monkeypat
     path = tmp_path / "frame.fits"
     data = np.arange(12, dtype=np.int32).reshape(3, 4)  # a type save would not choose: kept as it is
     fits.PrimaryHDU(data, fits.Header({"DATE-OBS": "2026-01-01T00:00:00"})).writeto(path)
-    monkeypatch.setattr(_storage, "rewrite", lambda *args: pytest.fail("the whole file was rewritten"))
+    monkeypatch.setattr(_extensions, "rewrite", lambda *args: pytest.fail("the whole file was rewritten"))
     image = Fits.from_path(path)
     image.shift_time(30, "s", output_key="MY-DATE")
     assert fits.getheader(path)["MY-DATE"] == "2026-01-01T00:00:30.000"
@@ -668,13 +669,13 @@ def test_in_place_header_only_keeps_the_pixels_on_disk(tmp_path: Path, monkeypat
     assert image.history()[-1].startswith("shift_time(")
 
 
-def test_in_place_refuses_files_with_other_extensions(tmp_path: Path) -> None:
+def test_in_place_keeps_the_other_extensions(tmp_path: Path) -> None:
     path = tmp_path / "multi.fits"
     fits.HDUList([fits.PrimaryHDU(np.zeros((4, 4))), fits.ImageHDU(np.ones((2, 2)), name="EXTRA")]).writeto(path)
-    with pytest.raises(FileFormatError, match=r"other extensions \(EXTRA\) that would be lost"):
-        Fits.from_path(path).bin(2)
-    assert fits.getdata(path, memmap=False).shape == (4, 4)
     assert Fits.from_path(path).bin(2, save_to=tmp_path / "out").data().shape == (2, 2)
+    assert fits.getdata(path, memmap=False).shape == (4, 4)
+    assert Fits.from_path(path).bin(2).data().shape == (2, 2)
+    assert np.array_equal(fits.getdata(path, "EXTRA", memmap=False), np.ones((2, 2)))
 
 
 @pytest.mark.parametrize("name", ["a.fits", "a.fits.gz", "a.fits.fz"])

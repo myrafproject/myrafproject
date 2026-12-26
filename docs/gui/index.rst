@@ -49,7 +49,7 @@ Using a tool
 
 #. Select the files in the list, or a group for all of its files.
 #. Open the tool from its menu. The line at the bottom of its window says what it will work on, for example "applies to 4
-   file(s)". It follows the list, so you can still change the selection.
+   image(s)". It follows the list, so you can still change the selection.
 #. Set the options. Keep the mouse on one for a moment to read what it does. Tools that remember their options have
    :guilabel:`Defaults`, which puts them back.
 #. Press :guilabel:`Run`.

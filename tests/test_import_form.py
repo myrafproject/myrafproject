@@ -103,7 +103,7 @@ def test_pictures(form: ImportForm, qtbot: Any, pictures: list[Path], tmp_path: 
     _run(form, qtbot)
     made = [tmp_path / "out" / "fits" / name for name in ("moon.fits", "sun.fits")]
     assert _group(form.main) == ("Pictures · pics", made)
-    assert "Import: wrote to fits: 2 file(s)" in _messages(form)
+    assert "Import: wrote to fits: 2 image(s)" in _messages(form)
     assert Fits.from_path(made[1]).data().tolist() == np.full((6, 8), 100).tolist()
     assert Fits.from_path(made[0]).history()[0].startswith("from_image(path=")
 

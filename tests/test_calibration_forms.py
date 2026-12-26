@@ -100,7 +100,7 @@ def test_ccdproc_in_place(window: MainWindow, qtbot: Any, files: list[Path], mas
     expected = FitsArray.from_paths(files).ccdproc(*(Fits.from_path(path) for path in masters.values()),
                                                    save_to=tmp_path / "expected")
     _run(form, qtbot)
-    assert _same(files, expected) and "CCDProc: changed 5 file(s)" in _messages(window)
+    assert _same(files, expected) and "CCDProc: changed 5 image(s)" in _messages(window)
     header = fits.getheader(files[1])
     assert header["ZEROCOR"] and header["FLATCOR"] and "scaled by 0.516667" in header["DARKCOR"]
     before = [path.read_bytes() for path in files]
@@ -296,7 +296,7 @@ def test_cosmic_clean_in_place(window: MainWindow, qtbot: Any, files: list[Path]
     expected = FitsArray.from_paths(files).cosmic_clean(save_to=tmp_path / "expected")  # the library's defaults
     _run(form, qtbot)
     assert _same(files, expected) and Fits.from_path(files[0]).data()[20, 10] < 1100
-    assert "Cosmic clean: changed 5 file(s)" in _messages(window)
+    assert "Cosmic clean: changed 5 image(s)" in _messages(window)
 
 
 def test_cosmic_clean_passes_every_option(window: MainWindow, qtbot: Any, tmp_path: Path,

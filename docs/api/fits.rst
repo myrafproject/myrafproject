@@ -24,6 +24,7 @@ Looking at it
 
    Fits.path
    Fits.label
+   Fits.hdu
    Fits.data
    Fits.value
    Fits.imstat

@@ -166,6 +166,26 @@ folder:
 >>> [file.name for file in normalised.save("normalised").files()]
 ['night1.fits', 'night2.fits', 'night3.fits', 'night4.fits']
 
+Files with several images
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Some cameras write one file for several CCDs, with an image in each extension. A ``FitsArray`` has all of them, each named
+by the number of its extension, as in IRAF:
+
+>>> from astropy.io import fits
+>>> chips = [fits.ImageHDU(image.data(), name=f"im{number}") for number, image in enumerate(images[:2], start=1)]
+>>> fits.HDUList([fits.PrimaryHDU(), *chips]).writeto("mosaic.fits")
+>>> FitsArray.from_paths(["mosaic.fits"]).labels()
+['/data/mosaic.fits[1]', '/data/mosaic.fits[2]']
+>>> second = Fits.from_path("mosaic.fits[2]")  # or Fits.from_path("mosaic.fits", hdu="im2")
+
+``Fits.from_path("mosaic.fits")`` is the first one, and a warning says that there are more. An operation in place changes
+only its own image in the file. Copies of the images of one file are one file again, with the primary header and without
+tables. The planes of a cube are something else: :meth:`~myraflib.FitsArray.from_cube` reads them.
+
+When something fails
+~~~~~~~~~~~~~~~~~~~~
+
 When one image cannot be processed, the error names it where it can, and the work stops there: the images before it are
 done. The corrections and :meth:`~myraflib.FitsArray.crop` check every image first, so a wrong size is found before any of
 them changes.

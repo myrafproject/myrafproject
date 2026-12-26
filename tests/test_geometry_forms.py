@@ -182,7 +182,7 @@ def test_shift_in_place(window: MainWindow, qtbot: Any, files: list[Path]) -> No
     form.resampling.ui.constant.setText("7")
     expected = _expected(files, "shift", 2.5, -1.0, boundary="constant", constant=7.0)
     _run(form, qtbot)
-    assert _same(_data(files), expected) and "Shift: changed 2 file(s)" in _messages(window)
+    assert _same(_data(files), expected) and "Shift: changed 2 image(s)" in _messages(window)
     assert "shift(" in Fits.from_path(files[0]).history()[-1]
 
 
@@ -197,7 +197,7 @@ def test_rotate_to_a_folder(window: MainWindow, qtbot: Any, files: list[Path], t
     _run(form, qtbot)
     made = [tmp_path / "out" / path.name for path in files]
     assert _same(_data(made), _expected(files, "rotate", 12.5, interpolant="poly3", match_iraf=True))
-    assert _same(_data(files), before) and "Rotate: wrote to out: 2 file(s)" in _messages(window)
+    assert _same(_data(files), before) and "Rotate: wrote to out: 2 image(s)" in _messages(window)
     assert [window.files.name(group) for group in window.files.groups()] == ["Group 1", "Rotate · out"]
 
 

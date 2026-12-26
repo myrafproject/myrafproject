@@ -250,7 +250,7 @@ class Session:
         """
         from myraflib.fits import Fits
 
-        saved = Fits.from_path(path)
+        saved = Fits(path=path)
         weakref.finalize(saved, _delete_file, Path(path))
         with self._lock:
             frames = self._manifest["batches"][batch - 1]["frames"]

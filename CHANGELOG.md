@@ -26,6 +26,8 @@ Python 3.14 or newer. The last MYRaf 3, for Python 3.11, can still be installed 
 - Times: JD, HJD, BJD and airmass, and moving the time in a header, in the library and on the command line, too.
 - Masks and uncertainties are kept, compressed files (`.fz`, `.gz`, `.bz2`) are read and written, and a FITS cube can be
   split into images.
+- A file with several images, such as one for each CCD, gives all of them: `mosaic.fits[1]`, `mosaic.fits[2]`, named as in
+  IRAF. An operation changes only its own image in the file, and copies of the images of one file are one file again.
 - Shift, rotate and bin can give the same pixels as IRAF; they are compared with the output of IRAF 2.18.1.
 - One set of settings and observatories for the library, the command line and the window.
 - The window remembers the options of every tool. Align, Shift and Rotate share theirs, so *As IRAF* is ticked once for all
@@ -57,7 +59,8 @@ Files and headers:
 - The WCS after bin, shift and rotate was fitted to 20 random positions, for bin and rotate rounded to whole pixels. It was
   not exact, and not the same twice.
 - If the folder in `output` did not exist, the results of many images went to temporary files, which were then deleted.
-- For an image in an extension, the header came from another part of the file.
+- For an image in an extension, the header came from another part of the file. The keywords of the primary header count for
+  it, too, if it says so with `INHERIT`, as in IRAF.
 - `hedit` without a comment deleted the comment that was there.
 - A combined image had no header, so a master dark could not be scaled to the exposure.
 

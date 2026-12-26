@@ -333,9 +333,9 @@ def test_form_opens_once_and_follows_the_tree(window: MainWindow, qtbot: Any, fr
     qtbot.waitUntil(lambda: dialog.result_ is not None, timeout=10000)
     group = window.files.groups()[0]
     window.files.tree.setCurrentItem(group)
-    assert form.ui.runButton.isEnabled() and form.ui.summary.text() == "applies to all 3 file(s) of Group 1"
+    assert form.ui.runButton.isEnabled() and form.ui.summary.text() == "applies to all 3 image(s) of Group 1"
     window.files.tree.setCurrentItem(group.child(1))
-    assert form.ui.summary.text() == "applies to 1 file(s)"
+    assert form.ui.summary.text() == "applies to 1 image(s)"
 
 
 def test_form_in_place_asks_once_then_refreshes(loaded: MainWindow, qtbot: Any, frames: list[Path],

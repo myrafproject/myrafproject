@@ -13,6 +13,7 @@ from typing import cast
 
 from PySide6 import QtCore, QtWidgets
 
+from myrafgui import references
 from myrafgui.forms.base import IMAGES, BaseForm
 from myrafgui.ui.ui_image_box import Ui_ImageBox
 from myrafgui.widgets import offer, search_list
@@ -71,15 +72,26 @@ class ImageBox(QtWidgets.QWidget):
         if not text:
             return None
         path = self.listed.get(text, Path(text).expanduser())
-        if not path.is_file():
+        if not references.file_of(path).is_file():
             raise ValueError(f"no file {text}")
         return path
 
     def browse(self) -> None:
-        """Ask for a file and choose it."""
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, f"{self.form.title}: choose an image", "", IMAGES)
-        if name:
-            self.set_path(Path(name))
+        """Ask for a file, and for one of its images when it has several, and choose it."""
+        title = f"{self.form.title}: choose an image"
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, title, "", IMAGES)
+        if not name:
+            return
+        images = references.in_file(Path(name))
+        path = images[0]
+        if len(images) > 1:
+            names = [image.name for image in images]
+            chosen, ok = QtWidgets.QInputDialog.getItem(
+                self, title, f"{Path(name).name} has {len(images)} images:", names, editable=False)
+            if not ok:
+                return
+            path = images[names.index(chosen)]
+        self.set_path(path)
 
 
 class GroupList(QtCore.QObject):

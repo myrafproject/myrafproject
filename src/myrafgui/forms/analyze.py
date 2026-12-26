@@ -23,6 +23,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui.forms.base import KEPT, BaseForm
 from myrafgui.jobs import Job
+from myrafgui.references import of_images
 from myrafgui.ui.ui_storage import Ui_Storage
 from myraflib import temp
 from myraflib.config import config
@@ -194,9 +195,8 @@ class StorageForm(BaseForm):
         self.save_to = folder
 
         def restored(images: FitsArray) -> None:
-            self.main.add_files([path for path in images.files() if path is not None],
-                                f"{batch['operation']} (restored)")
-            self.main.show_message(f"Restore: wrote to {folder.name}: {len(images)} file(s)")
+            self.main.add_files(of_images(images), f"{batch['operation']} (restored)")
+            self.main.show_message(f"Restore: wrote to {folder.name}: {len(images)} image(s)")
 
         return self.start("Restore", lambda progress, cancel: FitsArray.restore(
             name, number, progress=progress, cancel=cancel, save_to=folder, overwrite=bool(there)),

@@ -318,4 +318,4 @@ class HeaderCalculatorForm(BaseForm):
         if self.table is not None:
             super().done(self.table)
         else:
-            self.main.show_message(f"{self.title}: {self.output_key} written to {len(result)} file(s)")
+            self.main.show_message(f"{self.title}: {self.output_key} written to {len(result)} image(s)")

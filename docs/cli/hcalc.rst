@@ -18,7 +18,7 @@ The clock of the camera was three hours ahead. This writes the right time to ``D
 .. code-block:: console
 
    $ myraf hcalc shift horsehead.fits --amount -3 --unit h --output-key DATE-UT
-   changed 1 file(s) in place
+   changed 1 image(s) in place
 
 ``timing`` needs three things: where the telescope pointed, where it stands, and when the exposure was. It finds them in the
 header, or you give them. The exposure of this photographic plate is in minutes in its header, so it is given in seconds
