@@ -439,7 +439,7 @@ def test_full_header_rewrites_changed_wcs_and_drops_old_keywords(small_file: Pat
     ccd.meta["AMDX1"] = 1.0  # a stale DSS plate keyword
     ccd.wcs.wcs.crpix = [6.0, 7.0]
     header = _storage.full_header(ccd)
-    assert "CD1_1" not in header and "AMDX1" not in header
+    assert header["CD1_1"] == -1e-4 and "PC1_1" not in header and "CDELT1" not in header and "AMDX1" not in header
     assert WCS(header).wcs.crpix.tolist() == [6.0, 7.0]
 
 

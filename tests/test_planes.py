@@ -395,7 +395,7 @@ def test_operations_keep_the_third_axis(plane: Fits, tmp_path: Path) -> None:
         path = made.path if made.path is not None else made.save(tmp_path / f"{name}.fits").path
         header = fits.getheader(path)
         assert header["CTYPE3"] == "WAVE" and header["CRVAL3"] == header["WAVE"] == 5002.5, name
-        assert header["CRPIX3"] == 1.0 and header.get("CD3_3", header.get("CDELT3")) == 1.25, name
+        assert header["CRPIX3"] == 1.0 and header["CD3_3"] == 1.25 and "CDELT3" not in header, name
         assert header["WCSDIM"] == 3 and header.get("WCSAXES", 3) == 3, name
         assert WCS(header).naxis == 3 and Fits.from_path(path).ccd().wcs.naxis == 2, name
     assert cut.pixels_to_skys([2.0], [2.0])["sky"][0].ra.deg == pytest.approx(ra, abs=1e-9)
@@ -405,7 +405,7 @@ def test_a_solved_plate_keeps_the_third_axis(plane: Fits) -> None:
     solution = fits.Header(SKY | {"CRVAL1": 50.0})
     header = _storage.full_header(_astrometry._with_wcs(plane.ccd(), solution))
     assert header["CRVAL1"] == 50.0 and header["CRVAL3"] == 5002.5 and header["CTYPE3"] == "WAVE"
-    assert header["CDELT3"] == 1.25 and WCS(header).naxis == 3
+    assert header["CD3_3"] == 1.25 and "CDELT3" not in header and WCS(header).naxis == 3
 
 
 @pytest.mark.parametrize(("places", "sky"), [("1 0 2 0 0 2 ", True), ("0 1 1 0 2 0 ", False), ("1 0 0 1 2 0 ", False)])

@@ -27,7 +27,8 @@ mask or uncertainties, in the extensions ``MASK`` and ``UNCERT``, it holds them 
 - The pixels keep the type they have in the file. The unit is the header's ``BUNIT``, or ADU without it.
 - :meth:`~myraflib.Fits.data` gives an array you cannot write to. Change a copy, and make an image of it with
   :meth:`~myraflib.Fits.from_data_header`.
-- Crop, bin, shift, rotate and align keep the WCS right: a star has the same RA and Dec before and after.
+- Crop, bin, shift, rotate and align keep the WCS right: a star has the same RA and Dec before and after, also when IRAF
+  reads the file.
 
 .. _positions:
 

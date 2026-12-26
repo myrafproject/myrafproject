@@ -78,13 +78,15 @@ STORAGE_KEYWORDS = _STORAGE_KEYWORDS  # public name, for hedit's refusal
 # Keywords that describe a WCS (with an optional alternate-WCS letter).
 _WCS_KEYWORD = re.compile(
     r"^(WCSAXES|CTYPE\d+|CUNIT\d+|CRPIX\d+|CRVAL\d+|CDELT\d+|CROTA\d+|CD\d+_\d+|PC\d+_\d+|PV\d+_\d+|PS\d+_\d+"
-    r"|LONPOLE|LATPOLE|RADESYS|EQUINOX|EPOCH|WCSNAME|CRDER\d+|CSYER\d+"
+    r"|CQDIS\d+|CQERR\d+|DQ\d+(\..+)?|LONPOLE|LATPOLE|RADESYS|EQUINOX|EPOCH|WCSNAME|CRDER\d+|CSYER\d+"
     r"|A_ORDER|B_ORDER|AP_ORDER|BP_ORDER|A_DMAX|B_DMAX|A_\d+_\d+|B_\d+_\d+|AP_\d+_\d+|BP_\d+_\d+)[A-Z]?$"
 )
 
 # The keywords of the single axes, with their numbers.
 _AXIS_KEYWORD = re.compile(r"^(?:(?:CTYPE|CUNIT|CRPIX|CRVAL|CDELT|CROTA|CNAME|CRDER|CSYER)(\d+)|(?:PV|PS)(\d+)_\d+"
                            r"|(?:CD|PC)(\d+)_(\d+))[A-Z]?$")
+
+_SCALE_KEYWORD = re.compile(r"^(CD\d+_\d+|PC\d+_\d+|CDELT\d+|CROTA\d+)$")  # the three forms of the matrix
 
 # Lookup-table distortion keywords; their tables live in WCSDVARR / D2IMARR extensions.
 _LOOKUP_KEYWORD = re.compile(r"^(CPDIS\d|CPERR\d|DP\d\..+|D2IMDIS\d|D2IMERR\d|D2IM\d\..+|D2IMEXT)$")
@@ -605,10 +607,11 @@ def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits
         # The WCS was changed by a transform: replace every old WCS keyword
         # (CD and PC forms, SIP terms, DSS plate solution, ...). Leaving old
         # keywords next to new ones crashes astropy's wcslib on reading.
-        further = further_axes(header)
+        cards = _wcs_cards(wcs)
+        further = further_axes(header, "CDELT{0}" if "CDELT1" in cards else "CD{0}_{0}")
         for keyword in [key for key in header if _WCS_KEYWORD.match(key) or _DSS_KEYWORD.match(key)]:
             header.remove(keyword, ignore_missing=True, remove_all=True)
-        header.update(wcs.to_header(relax=True))
+        header.update(cards)
         header.update(further)
     # Lookup-table keywords always follow the WCS object (to_header leaves them out).
     for keyword in lookup_keywords(header):
@@ -624,14 +627,62 @@ def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits
     return header
 
 
-def further_axes(header: fits.Header) -> fits.Header:
-    """Return the cards of the WCS axes after the second, as they stand next to a WCS that astropy writes."""
+def _wcs_cards(wcs: WCS) -> fits.Header:
+    """Return the cards of ``wcs`` with its matrix as ``CDi_j``, as IRAF writes it.
+
+    astropy writes ``PCi_j`` and ``CDELTi``. IRAF does not know ``PCi_j``, and would take 1 degree per pixel.
+    A polynomial between the two (that of a survey plate) is written for degrees. One that cannot be,
+    ``TPV`` with a ``CDELT``, keeps astropy's form, because ``CDi_j`` would change the positions.
+    """
+    cards = wcs.to_header(relax=True)
+    if any(cards.get(f"CDELT{axis}", 1.0) != 1.0 for axis in (1, 2)) and _has_polynomial(cards):
+        if not _polynomial_in_degrees(cards):
+            return cards
+    matrix = axis_matrix(cards)
+    written = fits.Header([card for card in cards.cards if not _SCALE_KEYWORD.match(card.keyword)])
+    for (row, column), value in np.ndenumerate(matrix):
+        if value:
+            written[f"CD{row + 1}_{column + 1}"] = (float(value), "Coordinate transformation matrix element")
+    return written
+
+
+def _has_polynomial(cards: fits.Header) -> bool:
+    """Return whether a WCS has a distortion after its matrix, which works in the units before ``CDELTi``."""
+    projection = str(cards.get("CTYPE1", ""))[5:8]
+    return "CQDIS1" in cards or "CQDIS2" in cards or projection in ("TPV", "TPD", "TPU", "TNX", "ZPX")
+
+
+def _polynomial_in_degrees(cards: fits.Header) -> bool:
+    """Scale the polynomial of a survey plate (``DQi``, changed in place) to work after ``CDELTi``.
+
+    Return False, with ``cards`` as they were, when it has other terms than astropy writes for such a plate.
+    """
+    steps, scaled = {str(axis): _number(cards, f"CDELT{axis}", 1.0) for axis in (1, 2)}, {}
+    for key in [key for key in cards if re.match(r"DQ\d", key)]:
+        value = cards[key]
+        if term := re.fullmatch(r"DQ[12]\.AUX\.[12]\.COEFF\.([12])", key):  # what goes into the polynomial
+            scaled[key] = value / steps[term[1]]
+        elif term := re.fullmatch(r"DQ([12])\.TPD\.FWD\.\d+", key):  # what comes out
+            scaled[key] = value * steps[term[1]]
+        elif not (re.fullmatch(r"DQ[12]\.AUX\.[12]\.COEFF\.0", key) or
+                  (key[4:], value) in (("NAXES", 2), ("AXIS.1", 1), ("AXIS.2", 2), ("DOCORR", 0))):
+            return False
+    for key, value in scaled.items():
+        cards[key] = value
+    return bool(scaled)
+
+
+def further_axes(header: fits.Header, step: str = "CD{0}_{0}") -> fits.Header:
+    """Return the cards of the WCS axes after the second, to stand next to :func:`_wcs_cards`.
+
+    ``step`` is the keyword for the step from pixel to pixel: ``CDELTi`` does not count next to ``CDi_j``.
+    """
     kept = fits.Header([card for card in header.cards
-                        if last_axis(card.keyword) > 2 and not re.match(r"(CD|PC)\d", card.keyword)])
+                        if last_axis(card.keyword) > 2 and not _SCALE_KEYWORD.match(card.keyword)])
     if kept:
-        matrix = axis_matrix(header)  # astropy writes CDELT and PC, which cannot stand next to CD
+        matrix = axis_matrix(header)
         for axis in range(3, len(matrix) + 1):
-            kept[f"CDELT{axis}"] = float(matrix[axis - 1, axis - 1])
+            kept[step.format(axis)] = float(matrix[axis - 1, axis - 1])
         kept["WCSAXES"] = len(matrix)
     return kept
 
@@ -640,7 +691,14 @@ def _same_wcs(new: WCS, old: WCS | None) -> bool:
     """Return True if ``new`` describes the same WCS as ``old`` (so the header can stay as it is)."""
     if old is None:
         return False
-    return dict(new.to_header(relax=True)) == dict(old.to_header(relax=True))
+    first, second = _wcs_cards(new), _wcs_cards(old)
+    if list(first) != list(second):
+        return False
+    for one, two in zip(first.values(), second.values(), strict=True):
+        numbers = isinstance(one, float) and isinstance(two, float)  # whose last digits are rounded in a header
+        if one != two and not (numbers and math.isclose(one, two, rel_tol=1e-12)):
+            return False
+    return True
 
 
 def smallest_dtype(data: npt.NDArray[np.generic]) -> np.dtype[np.generic]:
