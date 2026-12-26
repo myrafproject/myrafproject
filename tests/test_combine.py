@@ -55,3 +55,55 @@ def test_names_that_are_not_ascii(make):
     image = make(np.full((4, 5), 5.0), "görüntü.fits")
     assert FitsArray([image]).combine().pure_header()["IMCMB001"] == "g?r?nt?.fits"
     assert image.zero_correction(image).pure_header()["MY-ZERO"] == "g?r?nt?.fits"
+
+
+@pytest.fixture
+def struck(make):
+    """Five images of 100 to 104 counts. A cosmic ray hit the third, and a pixel of the second is dead."""
+    data = [np.full((4, 5), 100.0 + i) for i in range(5)]
+    data[2][1, 3] = 60_000
+    data[1][3, 0] = 0
+    return FitsArray([make(each, f"struck{i}.fits", EXPTIME=10) for i, each in enumerate(data)])
+
+
+@pytest.mark.parametrize("method", ["average", "median"])
+def test_minmax_leaves_out_the_lowest_and_the_highest(struck, method):
+    data = struck.combine(method=method, clipping="minmax").data()
+    assert data[0, 0] == pytest.approx(102)
+    # without 100 and the cosmic ray, and without the dead pixel and 104
+    assert data[1, 3] == pytest.approx({"average": (101 + 103 + 104) / 3, "median": 103}[method])
+    assert data[3, 0] == pytest.approx({"average": (100 + 102 + 103) / 3, "median": 102}[method])
+
+
+def test_a_sum_makes_up_for_what_was_left_out(struck):
+    """The header has the exposure of all images, so the counts must be those of all images, too."""
+    result = struck.combine(method="sum", clipping="minmax")
+    assert result.pure_header()["EXPTIME"] == 50
+    np.testing.assert_allclose(result.data(), 5 * struck.combine(clipping="minmax").data())
+    np.testing.assert_allclose(struck.combine(method="sum").data()[0, 0], 510)
+
+
+def test_minmax_uses_the_weights_of_what_is_left(struck):
+    result = struck.combine(clipping="minmax", weights=[1, 1, 2, 1, 1])
+    assert result.data()[0, 0] == pytest.approx((101 + 2 * 102 + 103) / 4)
+
+
+@pytest.mark.parametrize("weights", [None, [1] * 11 + [3]])
+def test_sigma_leaves_no_hole_where_it_leaves_out_a_pixel(make, weights):
+    data = [np.full((4, 5), 100.0) for _ in range(12)]
+    data[4][1, 3] = 60_000
+    images = FitsArray([make(each, f"image{i}.fits") for i, each in enumerate(data)])
+    np.testing.assert_allclose(images.combine(clipping="sigma", weights=weights).data(), 100)
+
+
+def test_pixels_without_a_value_are_left_out(make):
+    data = np.full((3, 4, 5), 100.0)
+    data[1, 2, 2] = np.nan
+    data[:, 0, 0] = np.nan
+    result = FitsArray([make(each, f"image{i}.fits") for i, each in enumerate(data)]).combine().data()
+    assert result[2, 2] == 100 and np.isnan(result[0, 0])
+
+
+def test_minmax_needs_three_images(struck):
+    with pytest.raises(ValueError, match="at least 3"):
+        struck[:2].combine(clipping="minmax")
