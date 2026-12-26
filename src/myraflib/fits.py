@@ -420,6 +420,12 @@ class Fits(Data):
             ccd.header.extend(without_wcs(self.__image_header()), unique=True)
         return ccd
 
+    def __float_ccd(self) -> CCDData:
+        """The data to calculate with. Types without a sign wrap around where a difference is below 0."""
+        ccd = self.ccd()
+        ccd.data = ccd.data.astype(float)
+        return ccd
+
     def imstat(self) -> pd.DataFrame:
         """
         Returns statistics of the data
@@ -1219,7 +1225,7 @@ class Fits(Data):
         self.logger.info("Making zero correction on the image")
 
         if "MY-ZERO" not in self.header() or force:
-            zero_corrected = subtract_bias(self.ccd(), master_zero.ccd())
+            zero_corrected = subtract_bias(self.__float_ccd(), master_zero.__float_ccd())
             header = self.pure_header()
             header["MY-ZERO"] = name_of(master_zero.file)
 
@@ -1280,7 +1286,7 @@ class Fits(Data):
                 }
 
             dark_corrected = subtract_dark(
-                self.ccd(), master_dark.ccd(),
+                self.__float_ccd(), master_dark.__float_ccd(),
                 **options, scale=True
             )
             header = self.pure_header()
@@ -1296,7 +1302,7 @@ class Fits(Data):
 
     def __flat(self, master_flat: Self, min_value: Optional[float]) -> CCDData:
         """The flat without values that the data can't be divided by."""
-        flat = master_flat.ccd()
+        flat = master_flat.__float_ccd()
 
         if min_value is None:
             bad = ~(flat.data > 0)
@@ -1352,7 +1358,7 @@ class Fits(Data):
         self.logger.info("Making flat correction on the image")
 
         if "MY-FLAT" not in self.header() or force:
-            flat_corrected = flat_correct(self.ccd(), self.__flat(master_flat, min_value))
+            flat_corrected = flat_correct(self.__float_ccd(), self.__flat(master_flat, min_value))
             header = self.pure_header()
             header["MY-FLAT"] = name_of(master_flat.file)
 
@@ -1401,11 +1407,11 @@ class Fits(Data):
         if all(each is None for each in [master_zero, master_dark, master_flat]):
             raise NothingToDo("None of master Zero, Dark, or Flat is not provided")
 
-        corrected = self.ccd()
+        corrected = self.__float_ccd()
         header = self.pure_header()
         if master_zero:
             if "MY-ZERO" not in self.header() or force:
-                corrected = subtract_bias(corrected, master_zero.ccd())
+                corrected = subtract_bias(corrected, master_zero.__float_ccd())
                 header["MY-ZERO"] = name_of(master_zero.file)
 
         if master_dark:
@@ -1426,7 +1432,7 @@ class Fits(Data):
                             self.header()[exposure].values[0]) * units.s
                     }
                 corrected = subtract_dark(
-                    corrected, master_dark.ccd(),
+                    corrected, master_dark.__float_ccd(),
                     **options, scale=True
                 )
                 header["MY-DARK"] = name_of(master_dark.file)
