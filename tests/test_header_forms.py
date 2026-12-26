@@ -216,7 +216,7 @@ def test_open_windows_read_changed_headers_again(window: MainWindow, qtbot: Any,
                                                  monkeypatch: pytest.MonkeyPatch) -> None:
     picker = _hselect(window).picker
     hedit = window.open_hedit()
-    monkeypatch.setattr(hedit, "ask", lambda question: True)
+    monkeypatch.setattr(hedit, "confirm", lambda question: (True, False))
     hedit.ui.key.setText("FILTER")
     hedit.ui.value.setText("R")
     hedit.save()
@@ -225,7 +225,7 @@ def test_open_windows_read_changed_headers_again(window: MainWindow, qtbot: Any,
     assert hedit.selected_keys() == ["FILTER"]
     Fits.from_path(files[0]).hedit("FILTER", "B")  # as a form working in place does
     window.refresh_files(files)
-    assert "FILTER    B" in _offered(picker) and str(hedit.cards["FILTER"][0]) == "B"
+    assert "FILTER    B" in _offered(picker) and str(hedit.header.cards["FILTER"][0]) == "B"
     qtbot.waitUntil(lambda: not window.jobs.busy(), timeout=10000)
 
 

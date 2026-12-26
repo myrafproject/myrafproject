@@ -41,7 +41,8 @@ Hedit
 .. important::
 
    Hedit changes the files themselves, in all files you have selected, not only in the one shown. The line at the bottom
-   says how many. It asks before the first change.
+   says how many. It asks before the first change, unless you chose "Don't ask again" here or in another tool. A value that
+   you delete or replace cannot be brought back. The question is in :menuselection:`Tools --> Settings`, too.
 
 - To change a value, click its row, write the new one in *Value* and press :guilabel:`Add/Update`.
 - To add a keyword, write its name in *Key*. A number, true or false is stored as such, and anything else as text.

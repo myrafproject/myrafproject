@@ -27,7 +27,7 @@ from myrafgui import settings, style
 from myrafgui.forms.base import ToolWindow, field_value, set_field
 from myrafgui.forms.geometry import INTERPOLANT, MATCH_IRAF, ResamplingBox
 from myrafgui.ui.ui_settings import Ui_Settings
-from myrafgui.widgets import NoWheel, align_labels
+from myrafgui.widgets import NoWheel, align_labels, hide_text
 from myraflib import _worker, temp
 from myraflib._astrometry import SIMBAD_SERVER, simbad_servers
 from myraflib.config import SETTINGS_FILE, config
@@ -115,7 +115,7 @@ class SettingsWindow(ToolWindow):
             self._connect(field)
         NoWheel(self, [field.widget for field in self.fields
                        if isinstance(field.widget, QtWidgets.QComboBox | QtWidgets.QSpinBox)])
-        ui.showKey.toggled.connect(self._show_key)
+        hide_text(ui.apiKey, ui.showKey)
         ui.browseButton.clicked.connect(lambda checked=False: self._browse())
         ui.defaultsButton.clicked.connect(lambda checked=False: self.reset())
         window.settings_changed.connect(self._setting_changed)
@@ -169,10 +169,6 @@ class SettingsWindow(ToolWindow):
                 raise OverflowError("no field can hold this number")
             widget.setRange(min(widget.minimum(), value), max(widget.maximum(), value))
         set_field(widget, value)
-
-    def _show_key(self, on: bool) -> None:
-        modes = QtWidgets.QLineEdit.EchoMode
-        self.ui.apiKey.setEchoMode(modes.Normal if on else modes.Password)
 
     # ----- changing ---------------------------------------------------------------
 

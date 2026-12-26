@@ -21,7 +21,6 @@ from PySide6 import QtWidgets
 from myrafgui import style
 from myrafgui.choosing import ImageBox
 from myrafgui.forms.base import BaseForm, Operation, read_number
-from myrafgui.references import files_of
 from myrafgui.ui.ui_ccdproc import Ui_CCDProc
 from myrafgui.ui.ui_combine import Ui_Combine
 from myrafgui.ui.ui_cosmic_clean import Ui_CosmicClean
@@ -175,34 +174,15 @@ class CombineForm(BaseForm):
 
     # ----- running ------------------------------------------------------------
 
-    def folder(self) -> Path | None:
-        """Return the file to write: a name alone goes next to the images, and gets ``.fits`` if it has no ending."""
-        path, chosen = super().folder(), self.main.files.targets()
-        if path is None:
-            return None
-        if not path.suffix:
-            path = path.with_name(f"{path.name}.fits")
-        return path if path.is_absolute() or chosen is None else chosen[1][0].parent / path
-
     def operation(self) -> Operation:
-        options, kind, chosen, file = self.options(), self.kind, self.main.files.targets(), self.folder()
-        if file is None:
-            raise ValueError("give the file to write in \"Save as\"")
-        if file.is_dir():
-            raise ValueError(f"{file} is a folder: give a file name")
-        if chosen is not None and file.resolve() in files_of(chosen[1]):
-            raise ValueError(f"{file.name} is one of the files combined: give another name")
-        name, replace = "combine" if kind == "plain" else f"{kind}_combine", file.exists()
+        options, kind, replace = self.options(), self.kind, self.file().exists()
+        name = "combine" if kind == "plain" else f"{kind}_combine"
         return lambda images, save_to: getattr(images, name)(save_to, overwrite=replace, **options)
 
     def done(self, result: Any) -> None:
         """Put the combined image in the tree, or show it again where it is already."""
-        assert self.save_to is not None
-        self.main.show_message(f"Combine: wrote {self.save_to.name}")
-        files = self.main.files
-        if any(path == self.save_to for group in files.groups() for path in files.paths(group)):
-            self.main.refresh_files([self.save_to])
-        else:
+        if not self.show_file():
+            assert self.save_to is not None
             self.main.add_files([self.save_to], f"Combine · {self.save_to.name}")
 
 

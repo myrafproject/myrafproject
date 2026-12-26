@@ -24,6 +24,21 @@ logger = logging.getLogger(__name__)
 JobFunction = Callable[["Reporter", threading.Event], Any]
 
 
+def for_each[T](desc: str, items: Sequence[T], work: Callable[[T], object], progress: Reporter,
+                cancel: threading.Event) -> bool:
+    """Call ``work`` for each of ``items`` and report the progress; return whether Cancel left some of them out."""
+    progress.start(desc, [len(items)])
+    try:
+        for item in items:
+            if cancel.is_set():
+                return True
+            work(item)
+            progress.advance(0)
+    finally:
+        progress.close()
+    return False
+
+
 class Reporter(QtCore.QObject):
     """A ``Progress`` for ``FitsArray(progress=...)`` that emits Qt signals (safe from any thread)."""
 

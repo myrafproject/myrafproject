@@ -1,10 +1,12 @@
 """Phase 7a: the bare window (MDI area, file tree, Import files), themes, logging, jobs and the Ui_* check."""
 
 import logging
+import re
 import shutil
 import subprocess
 import sys
 import threading
+from fnmatch import fnmatch
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -18,8 +20,9 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from myrafgui import app, filetree, groupby, importing, settings, style  # noqa: E402
 from myrafgui.filetree import STATS, Imported, format_value  # noqa: E402
+from myrafgui.jobs import for_each  # noqa: E402
 from myrafgui.main_window import MainWindow, icon  # noqa: E402
-from myrafgui.widgets import Toaster  # noqa: E402
+from myrafgui.widgets import FITS_FILES, Toaster  # noqa: E402
 from myraflib.config import config  # noqa: E402
 from myraflib.errors import Cancelled  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
@@ -197,6 +200,61 @@ def test_read_files_alone(frames: list[Path]) -> None:
     assert len(result.entries) == 4 and not result.cancelled
     stop.set()
     assert importing.read_files(frames, Quiet(), stop).cancelled  # type: ignore[arg-type]
+
+
+def test_for_each() -> None:
+    """The progress is closed also after an error, and nothing is left out when Cancel comes with the last one."""
+    class Record:
+        def __init__(self) -> None:
+            self.said: list[Any] = []
+
+        def start(self, desc: str, sizes: list[int]) -> None:
+            self.said.append((desc, sizes))
+
+        def advance(self, segment: int) -> None:
+            self.said.append(segment)
+
+        def close(self) -> None:
+            self.said.append("closed")
+
+    done: list[int] = []
+    for last, wanted, cancelled in ((9, [1, 2, 3], False), (3, [1, 2, 3], False), (2, [1, 2], True)):
+        record, stop = Record(), threading.Event()
+        done.clear()
+
+        def work(item: int, last: int = last, stop: threading.Event = stop) -> None:
+            done.append(item)
+            if item == last:
+                stop.set()
+
+        assert for_each("Work", [1, 2, 3], work, record, stop) is cancelled  # type: ignore[arg-type]
+        assert done == wanted and record.said == [("Work", [3]), *[0] * len(wanted), "closed"]
+    record = Record()
+    with pytest.raises(ZeroDivisionError):
+        for_each("Work", [0], lambda item: 1 / item, record, threading.Event())  # type: ignore[arg-type]
+    assert record.said == [("Work", [1]), "closed"]
+
+
+def test_every_dialog_offers_the_same_files(window: MainWindow, qtbot: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    offered = []
+
+    def choose(parent: Any, title: str, start: str, files: str, **options: Any) -> tuple[Any, str]:
+        offered.append(files)
+        return "", ""
+
+    for name in ("getOpenFileName", "getOpenFileNames", "getSaveFileName"):
+        monkeypatch.setattr(QtWidgets.QFileDialog, name, choose)
+    window.import_files()
+    importer: Any = window.open_tool("Import pictures, video or cube")
+    importer.form.kind.setCurrentIndex(2)
+    importer.choose()
+    ccdproc: Any = window.open_tool("CCDProc")
+    ccdproc.zero.browse()
+    combine: Any = window.open_tool("Combine")
+    combine.ui.browseButton.click()
+    assert offered == [FITS_FILES] * 4
+    for name in ("a.fits", "a.fit", "a.fts", "a.fits.gz", "a.fit.bz2", "a.fts.fz", "a.gz"):
+        assert any(fnmatch(name, pattern) for pattern in re.findall(r"\*\.\w+", FITS_FILES)), name
 
 
 def test_a_failing_import_job_is_reported(window: MainWindow, qtbot: Any, frames: list[Path],

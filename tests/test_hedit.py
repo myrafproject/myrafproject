@@ -11,10 +11,11 @@ from astropy.io import fits
 pytest.importorskip("PySide6")
 from PySide6 import QtCore, QtWidgets  # noqa: E402
 
-from myrafgui import app, hedit  # noqa: E402
+from myrafgui import app, cards, hedit  # noqa: E402
 from myrafgui.hedit import HeditWindow  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
+from myraflib.config import config  # noqa: E402
 
 
 @pytest.fixture
@@ -54,7 +55,7 @@ def _open(window: MainWindow, qtbot: Any, frames: list[Path], monkeypatch: pytes
     assert dialog is not None
     qtbot.waitUntil(lambda: dialog.result_ is not None, timeout=10000)
     window.files.tree.setCurrentItem(window.files.groups()[0])  # selects the group, shows frame0
-    monkeypatch.setattr(HeditWindow, "ask", lambda editor, text: answer)
+    monkeypatch.setattr(HeditWindow, "confirm", lambda editor, text: (answer, False))
     window.files.hedit_action.trigger()
     qtbot.waitUntil(lambda: bool(window.ui.mdi.findChildren(HeditWindow)), timeout=10000)
     (editor,) = window.ui.mdi.findChildren(HeditWindow)
@@ -80,7 +81,7 @@ def _click(window: MainWindow, qtbot: Any, editor: HeditWindow, *files: int) -> 
     tree.clearSelection()
     for index in files:
         tree.setCurrentItem(group.child(index), 0, QtCore.QItemSelectionModel.SelectionFlag.Select)
-    qtbot.waitUntil(lambda: editor.shown is not None and editor.shown.name == f"frame{files[-1]}.fits",
+    qtbot.waitUntil(lambda: editor.header.path is not None and editor.header.path.name == f"frame{files[-1]}.fits",
                     timeout=5000)
 
 
@@ -88,7 +89,7 @@ def test_shows_the_last_clicked_file(window: MainWindow, qtbot: Any, frames: lis
                                      monkeypatch: pytest.MonkeyPatch) -> None:
     editor = _open(window, qtbot, frames, monkeypatch)
     assert window.ui.mdi.subWindowList()[-1].windowTitle() == "Hedit"
-    assert editor.shown == frames[0]  # the group's first file
+    assert editor.header.path == frames[0]  # the group's first file
     values = _column(editor, 1)
     assert values["OBJECT"] == "M42" and values["FILTER"] == "V" and "COMMENT" not in values
     assert editor.ui.summary.text() == "frame0.fits · applies to all 4 image(s) of Group 1"
@@ -134,13 +135,24 @@ def test_nothing_selected_is_refused(window: MainWindow, qtbot: Any, frames: lis
     editor = _open(window, qtbot, frames, monkeypatch)
     window.files.tree.clearSelection()
     qtbot.waitUntil(lambda: "select files or a group" in editor.ui.summary.text(), timeout=5000)
-    assert editor.shown == frames[0]  # still shows the last file
+    assert editor.header.path == frames[0]  # still shows the last file
     editor.ui.key.setText("GAIN")
     editor.ui.value.setText("1")
     assert editor.save() is None and "select files or a group in the tree" in _messages(window)
     editor.select("FILTER")
     assert editor.delete() is None
     assert all("GAIN" not in _header(path) and "FILTER" in _header(path) for path in frames)
+
+
+def test_a_file_that_left_the_list(window: MainWindow, qtbot: Any, frames: list[Path],
+                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hedit goes on showing it, also when it is changed then."""
+    editor = _open(window, qtbot, frames, monkeypatch)
+    window.files.remove()
+    qtbot.waitUntil(lambda: window.files.current_file() is None, timeout=5000)
+    fits.setval(frames[0], "FILTER", value="B")
+    window.files_changed.emit([frames[0]])
+    assert editor.header.path == frames[0] and _column(editor, 1)["FILTER"] == "B"
 
 
 def test_value_from_another_key(window: MainWindow, qtbot: Any, frames: list[Path],
@@ -218,6 +230,36 @@ def test_refused_keys_and_confirmation(window: MainWindow, qtbot: Any, frames: l
     assert "GAIN" not in _header(frames[0]) and not editor.confirmed
 
 
+def test_the_question_is_asked_once(window: MainWindow, qtbot: Any, frames: list[Path],
+                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    """A no is no answer for the next time; "Don't ask again" is for every tool, and kept in the settings."""
+    editor = _open(window, qtbot, frames, monkeypatch)
+    asked: list[str] = []
+    answers = [(False, False), (True, False)]
+    monkeypatch.setattr(editor, "confirm", lambda text: asked.append(text) or answers.pop(0))
+    editor.ui.key.setText("GAIN")
+    editor.ui.value.setText("2")
+    assert editor.save() is None and "GAIN" not in _header(frames[0])
+    _run(editor, qtbot, editor.save)
+    _run(editor, qtbot, editor.save)
+    assert asked == ["Add/Update GAIN in 4 image(s)? This changes the files themselves."] * 2
+    assert config.get("gui.confirm_in_place") is True
+    editor.confirmed = False
+    monkeypatch.setattr(editor, "confirm", lambda text: (True, True))
+    _run(editor, qtbot, editor.save)
+    assert config.get("gui.confirm_in_place") is False
+
+
+def test_no_question_when_the_setting_is_off(window: MainWindow, qtbot: Any, frames: list[Path],
+                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    config.set("gui.confirm_in_place", False)
+    editor = _open(window, qtbot, frames, monkeypatch)
+    monkeypatch.setattr(editor, "confirm", lambda text: pytest.fail("asked"))
+    editor.select("FILTER")
+    _run(editor, qtbot, editor.delete)
+    assert not any("FILTER" in _header(path) for path in frames)
+
+
 def test_cancel_stops_before_the_next_file(window: MainWindow, qtbot: Any, frames: list[Path],
                                            monkeypatch: pytest.MonkeyPatch) -> None:
     editor = _open(window, qtbot, frames, monkeypatch)
@@ -282,11 +324,15 @@ def test_job_errors_and_unreadable_files(window: MainWindow, qtbot: Any, frames:
 
 
 def test_helpers(frames: list[Path]) -> None:
-    assert hedit.show_value(True) == "true" and hedit.show_value(2.5) == "2.5"
-    assert hedit.show_value(None) == "" and hedit.show_value(fits.card.UNDEFINED) == ""
+    assert cards.show_value(True) == "true" and cards.show_value(2.5) == "2.5"
+    assert cards.show_value(None) == "" and cards.show_value(fits.card.UNDEFINED) == ""
     result = hedit.edit_files([frames[0], frames[0].with_name("gone.fits")], ["GAIN"], 1, None, False,
                               _Progress(), threading.Event())
-    assert len(result.failed) == 1 and hedit.read_cards(frames[0])["GAIN"] == (1, "")
+    assert len(result.failed) == 1 and cards.read_cards(frames[0])["GAIN"] == (1, "") and not result.cancelled
+    stop = threading.Event()
+    stop.set()
+    result = hedit.edit_files(frames, ["GAIN"], 2, None, False, _Progress(), stop)
+    assert result.cancelled and not result.failed and cards.read_cards(frames[0])["GAIN"] == (1, "")
 
 
 class _Progress:

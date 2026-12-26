@@ -25,7 +25,7 @@ from myrafgui import style
 from myrafgui.forms.base import KEPT, BaseForm, read_number
 from myrafgui.jobs import Job
 from myrafgui.ui.ui_import_form import Ui_ImportForm
-from myrafgui.widgets import align_labels
+from myrafgui.widgets import FITS_FILES, align_labels
 from myraflib import _readers
 from myraflib._planes import Planes
 from myraflib.fitsarray import FitsArray, frame_names, picture_names
@@ -37,7 +37,7 @@ NOTHING = ("add the pictures", "choose a video", "choose a FITS cube")
 FILTERS = {
     PICTURES: "Pictures (*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;All files (*)",
     VIDEO: "Videos (*.mp4 *.mov *.avi *.mkv *.m4v *.wmv *.webm *.adv);;All files (*)",
-    CUBE: "FITS files (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fits.bz2 *.fits.fz);;All files (*)",
+    CUBE: FITS_FILES,
 }
 SOURCES = {"file date": "the date in the video", "modification time": "when the file was last changed"}
 READ_DELAY = 400  # milliseconds after the last key typed in a path

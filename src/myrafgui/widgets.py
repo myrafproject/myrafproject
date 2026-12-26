@@ -12,9 +12,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import style
 from myrafgui.jobs import Job, JobFunction, Jobs
+from myraflib.utils import FITS_ENDINGS, PACKED_ENDINGS
 
 if TYPE_CHECKING:
     from myrafgui.main_window import MainWindow
+
+FITS_FILES = f"FITS files ({' '.join(f'*{ending}' for ending in (*FITS_ENDINGS, *PACKED_ENDINGS))});;All files (*)"
 
 
 def align_labels(*layouts: QtWidgets.QFormLayout) -> None:
@@ -50,6 +53,12 @@ def ask_where(window: MainWindow, parent: QtWidgets.QWidget, heading: str, title
             window.show_message(f"Not saved: {path.name} exists; choose it to replace it", error=True)
             return None
     return path
+
+
+def hide_text(line: QtWidgets.QLineEdit, show: QtWidgets.QAbstractButton) -> None:
+    """Show what is in ``line`` only while ``show`` is ticked, as for a password."""
+    modes = QtWidgets.QLineEdit.EchoMode
+    show.toggled.connect(lambda on: line.setEchoMode(modes.Normal if on else modes.Password))
 
 
 def search_list(box: QtWidgets.QComboBox) -> None:

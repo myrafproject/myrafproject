@@ -257,11 +257,11 @@ def test_combine_replaces_only_after_asking(window: MainWindow, qtbot: Any, file
     assert "Combine: give the file to write in \"Save as\"" in _messages(window)
     form.ui.folder.setText(str(files[1]))
     _run(form, qtbot)
-    assert "s1.fits is one of the files combined: give another name" in _messages(window)
+    assert "s1.fits is one of the files chosen: give another name" in _messages(window)
     (tmp_path / "a.dir").mkdir()
     form.ui.folder.setText("a.dir")
     _run(form, qtbot)
-    assert "is a folder: give a file name" in _messages(window)
+    assert "is a folder: give the name of the file to write" in _messages(window)
     form.ui.folder.setText("master.fits")
     _run(form, qtbot)
     first = (tmp_path / "master.fits").read_bytes()
@@ -275,6 +275,16 @@ def test_combine_replaces_only_after_asking(window: MainWindow, qtbot: Any, file
     assert (tmp_path / "master.fits").read_bytes() != first
     assert asked == [f"master.fits exists in {tmp_path}. Replace it?"] * 2
     assert len(window.files.groups()) == 2  # in the tree already: read again, not added twice
+
+
+def test_combine_to_a_name_with_a_point(window: MainWindow, qtbot: Any, files: list[Path], tmp_path: Path) -> None:
+    form = _open(window, "Combine", CombineForm)
+    form.ui.folder.setText("flat.B")
+    _run(form, qtbot)
+    assert (tmp_path / "flat.B.fits").is_file() and "Combine: wrote flat.B.fits" in _messages(window)
+    form.ui.folder.setText("flat.png")
+    _run(form, qtbot)
+    assert "flat.png: the name of this kind of file ends in .fits" in _messages(window)
 
 
 def test_combine_browse(window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

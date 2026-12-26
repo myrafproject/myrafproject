@@ -339,7 +339,7 @@ def test_never_ask_again_shows_here(window: MainWindow) -> None:
     window.tools["Bin"].trigger()
     (binning,) = [each.widget() for each in window.ui.mdi.subWindowList() if each.windowTitle() == "Bin"]
     binning.confirm = lambda question: (True, True)  # yes, and never again
-    assert binning._may_change(3)
+    assert binning.may_change("Bin: change 3 file(s) themselves?")
     assert config.get("gui.confirm_in_place") is False and not form.ui.confirm.isChecked()
 
 

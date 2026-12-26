@@ -15,13 +15,12 @@ from typing import Any
 
 from PySide6 import QtWidgets
 
-from myrafgui.jobs import Reporter
+from myrafgui.cards import SKIPPED
+from myrafgui.jobs import Reporter, for_each
 from myrafgui.keywords import KeywordPicker
 from myrafgui.ui.ui_group_by import Ui_GroupByDialog
 from myraflib.errors import Cancelled
 from myraflib.fits import Fits
-
-SKIPPED = ("", "COMMENT", "HISTORY")
 
 Headers = list[dict[str, Any]]
 
@@ -34,16 +33,9 @@ def read_header(path: Path) -> dict[str, Any]:
 
 def read_headers(paths: Sequence[Path], progress: Reporter, cancel: threading.Event) -> Headers:
     """Read every file's header, in order; raise ``Cancelled`` when ``cancel`` is set."""
-    headers = []
-    progress.start("Reading headers", [len(paths)])
-    try:
-        for path in paths:
-            if cancel.is_set():
-                raise Cancelled("group by cancelled")
-            headers.append(read_header(path))
-            progress.advance(0)
-    finally:
-        progress.close()
+    headers: Headers = []
+    if for_each("Reading headers", paths, lambda path: headers.append(read_header(path)), progress, cancel):
+        raise Cancelled("group by cancelled")
     return headers
 
 

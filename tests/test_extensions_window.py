@@ -194,7 +194,7 @@ def test_a_combined_image_does_not_replace_one_of_the_files(window: MainWindow, 
     _select(window, 0, 1)
     form.ui.folder.setText(str(mosaic))
     _run(form, qtbot)
-    assert "mosaic.fits is one of the files combined" in _messages(window)
+    assert "mosaic.fits is one of the files chosen" in _messages(window)
     form.ui.folder.setText("mean.fits")
     _run(form, qtbot)
     assert float(Fits.from_path(mosaic.parent / "mean.fits").data()[0, 0]) == 15

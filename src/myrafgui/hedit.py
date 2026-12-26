@@ -15,10 +15,11 @@
   removes the selected keys, in the files selected in the tree, or in every
   file of the selected group. With nothing selected they refuse. The line
   under the boxes says which file is shown and what an edit applies to.
-- Edits change the files themselves; the first one asks for confirmation.
-  They run behind a progress dialog, on the files that were chosen when the
-  button was pressed; Cancel stops before the next file. Afterwards the shown
-  header is read again. Success shows no message: the table shows it.
+- Edits change the files themselves; the first one asks for confirmation, as
+  in the forms (the setting ``gui.confirm_in_place``). They run behind a
+  progress dialog, on the files that were chosen when the button was pressed;
+  Cancel stops before the next file. Afterwards the shown header is read
+  again. Success shows no message: the table shows it.
 """
 
 from __future__ import annotations
@@ -34,9 +35,9 @@ from astropy.io import fits
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import style
+from myrafgui.cards import CurrentHeader, show_value
 from myrafgui.forms.base import ToolWindow
-from myrafgui.groupby import SKIPPED
-from myrafgui.jobs import Reporter
+from myrafgui.jobs import Reporter, for_each
 from myrafgui.messages import error_text
 from myrafgui.ui.ui_hedit import Ui_Hedit
 from myrafgui.widgets import JobDialog
@@ -49,14 +50,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-Cards = dict[str, tuple[Any, str]]  # keyword: (value, comment), in header order
 KEY_ROLE = QtCore.Qt.ItemDataRole.UserRole + 20
-
-
-def read_cards(path: Path) -> Cards:
-    """Return a file's header cards (COMMENT, HISTORY, blank cards and the pixel array's keywords left out)."""
-    header = Fits.from_path(path).pure_header()
-    return {key: (header[key], header.comments[key]) for key in header if key not in SKIPPED}
 
 
 @dataclass
@@ -76,36 +70,22 @@ def edit_files(paths: Sequence[Path], keys: Sequence[str], value: Any, comment: 
     Cancel stops before the next file; files already edited stay edited.
     """
     result = EditResult()
-    progress.start("Editing headers", [len(paths)])
-    try:
-        for path in paths:
-            if cancel.is_set():
-                result.cancelled = True
-                break
-            try:
-                image = Fits.from_path(path)
-                if delete:
-                    image.hedit(list(keys), delete=True)
-                elif copy and str(value).upper() not in image.pure_header():
-                    image.hedit(list(keys), fits.card.UNDEFINED, comment)
-                else:
-                    image.hedit(list(keys), value, comment, value_is_key=copy)
-            except Exception as exc:
-                logger.warning("hedit %s on %s failed: %s", ", ".join(keys), path, exc)
-                result.failed.append((path, error_text(exc)))
-            progress.advance(0)
-    finally:
-        progress.close()
+
+    def edit(path: Path) -> None:
+        try:
+            image = Fits.from_path(path)
+            if delete:
+                image.hedit(list(keys), delete=True)
+            elif copy and str(value).upper() not in image.pure_header():
+                image.hedit(list(keys), fits.card.UNDEFINED, comment)
+            else:
+                image.hedit(list(keys), value, comment, value_is_key=copy)
+        except Exception as exc:
+            logger.warning("hedit %s on %s failed: %s", ", ".join(keys), path, exc)
+            result.failed.append((path, error_text(exc)))
+
+    result.cancelled = for_each("Editing headers", paths, edit, progress, cancel)
     return result
-
-
-def show_value(value: Any) -> str:
-    """Return a header value as the table shows it (an undefined value as nothing)."""
-    if value is None or isinstance(value, fits.card.Undefined):
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return str(value)
 
 
 class HeditWindow(ToolWindow):
@@ -117,15 +97,12 @@ class HeditWindow(ToolWindow):
         super().__init__(window)
         self.ui = Ui_Hedit()
         self.ui.setupUi(self)
-        self.shown: Path | None = None
-        self.cards: Cards = {}
-        self.confirmed = False
+        self.header = CurrentHeader(window, self)
         self.dialog: JobDialog | None = None
-        self._pending = False
-        header = self.ui.table.horizontalHeader()
-        header.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
-        header.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
-        header.setMinimumSectionSize(90)
+        titles = self.ui.table.horizontalHeader()
+        titles.setDefaultAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
+        titles.setSectionResizeMode(0, QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
+        titles.setMinimumSectionSize(90)
         style.set_role(self.ui.summary, "dim")
         self.ui.table.itemSelectionChanged.connect(self._selection_changed)
         self.ui.key.textChanged.connect(self._update_buttons)
@@ -139,53 +116,23 @@ class HeditWindow(ToolWindow):
         shortcut = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_Delete), self.ui.table)
         shortcut.setContext(QtCore.Qt.ShortcutContext.WidgetShortcut)
         shortcut.activated.connect(self.delete)
-        window.files.selection_changed.connect(self._tree_changed)
-        window.files_changed.connect(self._files_changed)
-        self.refresh()
+        window.files.selection_changed.connect(self._update_buttons)
+        self.header.changed.connect(self._show_header)
+        self._show_header()
         self.ui.table.setColumnWidth(1, 160)
-
-    # ----- following the tree -------------------------------------------------
-
-    def _tree_changed(self) -> None:
-        """The tree's selection changed: refresh once, after the tree has settled."""
-        if not self._pending:
-            self._pending = True
-            QtCore.QTimer.singleShot(0, self._refresh_pending)
-
-    def _refresh_pending(self) -> None:
-        self._pending = False
-        self.refresh()
-
-    def _files_changed(self, paths: Sequence[Path]) -> None:
-        """A form or an edit here changed files: read the header shown again if it is one of theirs."""
-        if self.shown in paths:
-            self.refresh(force=True)
-
-    def refresh(self, force: bool = False) -> None:
-        """Show the header of the tree's last clicked file (re-read when it changed, or with ``force``)."""
-        path = self.main.files.current_file() or self.shown
-        if path != self.shown or force:
-            self.shown = path
-            try:
-                self.cards = read_cards(path) if path is not None else {}
-            except Exception as exc:
-                logger.warning("cannot read the header of %s: %s", path, exc)
-                self.cards = {}
-                name = path.name if path is not None else ""
-                self.main.show_error(f"Cannot read the header of {name}", exc)
-            self._fill()
-        else:
-            self._update_buttons()
 
     # ----- the table ----------------------------------------------------------
 
-    def _fill(self) -> None:
-        """Fill the table and the Value-from-key list from ``cards``."""
+    def _show_header(self) -> None:
+        """Show the header of the file last clicked, in the table and the Value-from-key list."""
+        cards, path = self.header.cards, self.header.path
+        if path is not None and self.header.error:
+            self.main.show_message(f"Cannot read the header of {path.name}: {self.header.error}", error=True)
         table = self.ui.table
         table.blockSignals(True)
         table.clearSelection()
-        table.setRowCount(len(self.cards))
-        for index, (key, (value, comment)) in enumerate(self.cards.items()):
+        table.setRowCount(len(cards))
+        for index, (key, (value, comment)) in enumerate(cards.items()):
             for column, text in enumerate([key, show_value(value), comment]):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setData(KEY_ROLE, key)
@@ -195,7 +142,7 @@ class HeditWindow(ToolWindow):
         chosen = source.currentData()
         source.blockSignals(True)
         source.clear()
-        for key, (value, _) in self.cards.items():
+        for key, (value, _) in cards.items():
             source.addItem(f"{key} = {show_value(value)}", key)
         found = source.findData(chosen)
         source.setCurrentIndex(found if found >= 0 else 0)
@@ -227,7 +174,7 @@ class HeditWindow(ToolWindow):
         """One row selected: put its key, value and comment in the boxes."""
         keys = self.selected_keys()
         if len(keys) == 1:
-            value, comment = self.cards[keys[0]]
+            value, comment = self.header.cards[keys[0]]
             self.ui.key.setText(keys[0])
             self.ui.value.setText(show_value(value))
             self.ui.comment.setText(comment)
@@ -252,24 +199,14 @@ class HeditWindow(ToolWindow):
     def busy(self) -> bool:
         return self.dialog is not None and not self.dialog.ended
 
-    def applies_to(self) -> str:
-        """Return what an edit would change now, as the summary line says it."""
-        chosen = self.main.files.targets()
-        if chosen is None:
-            return "select files or a group to edit"
-        group, paths, whole = chosen
-        if whole:
-            return f"applies to all {len(paths)} image(s) of {self.main.files.name(group)}"
-        return f"applies to {len(paths)} image(s)"
-
     def _update_buttons(self) -> None:
         refusal = self._refusal()
         busy = self.busy()
         self.ui.deleteButton.setEnabled(bool(self.selected_keys()) and not busy)
         source_ok = not self.ui.fromKey.isChecked() or self.ui.source.currentData() is not None
         self.ui.saveButton.setEnabled(bool(self.key()) and not refusal and not busy and source_ok)
-        shown = self.shown.name if self.shown is not None else "no file"
-        self.ui.summary.setText(refusal or f"{shown} · {self.applies_to()}")
+        shown = self.header.path.name if self.header.path is not None else "no file"
+        self.ui.summary.setText(refusal or f"{shown} · {self.applies_to(self.main.files.targets())}")
 
     # ----- editing ------------------------------------------------------------
 
@@ -309,10 +246,8 @@ class HeditWindow(ToolWindow):
             return None
         paths = chosen[1]  # fixed now: a later selection does not change what this edit changes
         count = len(paths)
-        if not self.confirmed:
-            if not self.ask(f"{action} in {count} image(s)? This changes the files themselves."):
-                return None
-            self.confirmed = True
+        if not self.may_change(f"{action} in {count} image(s)? This changes the files themselves."):
+            return None
         dialog = JobDialog(self.main, self.main.jobs, self.title, f"{action} in {count} image(s)…", count)
         self.dialog = dialog
         self._update_buttons()

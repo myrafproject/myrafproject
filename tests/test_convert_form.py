@@ -105,6 +105,14 @@ def test_single_files(window: MainWindow, qtbot: Any, files: list[Path], monkeyp
     assert fits.getval(folder / "mosaic_2.fits", "OBJECT") == "old"
 
 
+def test_another_kind_while_it_runs(window: MainWindow, qtbot: Any, files: list[Path]) -> None:
+    form = _form(window, qtbot, "single", str(files[0].parent.parent / "singles"))
+    form.ui.runButton.click()
+    form.form.kind.setCurrentIndex(KINDS.index("cube"))
+    qtbot.waitUntil(lambda: not form.busy() and not window.jobs.busy(), timeout=20000)
+    assert "Convert: wrote to singles: 3 image(s)" in _messages(window)
+
+
 def test_single_files_beside_the_mosaic(window: MainWindow, qtbot: Any, files: list[Path],
                                         monkeypatch: pytest.MonkeyPatch) -> None:
     """They have other names, so they may go where the mosaic is, also in place of those of the last time."""
@@ -191,7 +199,7 @@ def test_browse_offers_files_of_the_kind(window: MainWindow, qtbot: Any, monkeyp
         form.ui.browseButton.click()
         assert Path(form.ui.folder.text()) == Path("/night/all")
     assert dict(zip(KINDS[1:], offered, strict=True)) == {
-        "multi": "FITS images", "cube": "FITS images", "mp4": "Videos", "gif": "GIF pictures", "adv": "ADV files"}
+        "multi": "FITS files", "cube": "FITS files", "mp4": "Videos", "gif": "GIF pictures", "adv": "ADV files"}
 
 
 def test_a_name_with_points(window: MainWindow, qtbot: Any, files: list[Path]) -> None:

@@ -31,7 +31,7 @@ from myraflib.errors import (
 )
 from myraflib.fits import Fits
 from myraflib.protocol import CancelEvent, Progress
-from myraflib.utils import Checker
+from myraflib.utils import PACKED_ENDINGS, Checker
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ HEADER_ONLY = {"shift_time", "set_timing", "solve_field"}  # the operations that
 def file_stem(path: Path) -> str:
     """Return a file's name without its extensions (``a.fits.gz`` gives ``a``, ``m.mp4`` gives ``m``)."""
     name = path.name
-    for suffix in (".gz", ".bz2", ".fz"):
+    for suffix in PACKED_ENDINGS:
         name = name.removesuffix(suffix)
     return name.rsplit(".", 1)[0] if "." in name else name
 

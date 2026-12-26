@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -41,6 +42,8 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from myrafgui import references, style
 from myrafgui.jobs import Job, JobFunction
 from myrafgui.ui.ui_base_form import Ui_BaseForm
+from myrafgui.widgets import FITS_FILES
+from myraflib import _convert
 from myraflib.config import config
 from myraflib.fitsarray import FitsArray, replace_files
 from myraflib.protocol import CancelEvent, Progress
@@ -52,8 +55,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 Operation = Callable[..., Any]  # f(images), or f(images, save_to) when the form writes images
+Chosen = tuple[QtWidgets.QTreeWidgetItem, list[Path], bool]  # what ``FileTree.targets`` returns
 KEPT = "the files already finished are kept"  # after Cancel
-IMAGES = "FITS images (*.fits *.fit *.fts *.fits.gz *.fits.bz2 *.fits.fz *.fz *.gz *.bz2);;All files (*)"
 
 
 def field_value(widget: QtWidgets.QWidget) -> Any:
@@ -122,6 +125,7 @@ class ToolWindow(QtWidgets.QWidget):
     def __init__(self, window: MainWindow) -> None:
         super().__init__()
         self.main = window
+        self.confirmed = False  # whether the user agreed to change the files themselves
 
     def event(self, event: QtCore.QEvent) -> bool:
         """Call :meth:`reread` when the window is shown and when MYRaf comes to the front."""
@@ -136,6 +140,33 @@ class ToolWindow(QtWidgets.QWidget):
         """Ask the user a yes or no question (tests replace this)."""
         buttons = QtWidgets.QMessageBox.StandardButton
         return QtWidgets.QMessageBox.question(self, self.title, question) == buttons.Yes
+
+    def confirm(self, text: str) -> tuple[bool, bool]:
+        """Ask the user; return whether they said yes, and whether to stop asking (tests replace this)."""
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, self.title, text,
+                                    QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
+                                    self)
+        never = QtWidgets.QCheckBox("Don't ask again", box)
+        box.setCheckBox(never)
+        yes = box.exec() == QtWidgets.QMessageBox.StandardButton.Yes
+        return yes, yes and never.isChecked()
+
+    def may_change(self, question: str) -> bool:
+        """Ask before changing the files themselves, once per window and only while the setting is on."""
+        if self.confirmed or not config.get("gui.confirm_in_place"):
+            return True
+        self.confirmed, never = self.confirm(question)
+        if never:
+            self.main.store({"gui.confirm_in_place": False})
+        return self.confirmed
+
+    def applies_to(self, chosen: Chosen | None) -> str:
+        """Return in words what the window works on: the files ``chosen`` in the tree (``targets()``)."""
+        if chosen is None:
+            return "select files or a group"
+        group, paths, whole = chosen
+        return f"applies to all {len(paths)} image(s) of {self.main.files.name(group)}" if whole else (
+            f"applies to {len(paths)} image(s)")
 
     def busy(self) -> bool:
         """Return whether a job of this window runs or waits."""
@@ -157,7 +188,8 @@ class BaseForm(ToolWindow):
 
     makes_images: ClassVar[bool] = False
     one_file: bool = False  # Run writes one file, whose name is in "Save as"
-    kinds: str = IMAGES  # the files that Browse… shows for "Save as"
+    file_kind: str = "multi"  # what that file is, as ``save_as`` of ``FitsArray.save`` has it
+    file_filter: str = FITS_FILES  # the files that Browse… shows then
     shared: ClassVar[Sequence[str]] = ()  # the keys of settings that other windows show too
 
     def __init__(self, window: MainWindow) -> None:
@@ -165,7 +197,6 @@ class BaseForm(ToolWindow):
         self.ui = Ui_BaseForm()
         self.ui.setupUi(self)
         self.job: Job | None = None
-        self.confirmed = False
         self.subject = ""  # what the last run worked on, for titles
         self.save_to: Path | None = None  # where the last run wrote; None: the files themselves
         self.paths: list[Path] = []  # the files the last run worked on
@@ -219,6 +250,16 @@ class BaseForm(ToolWindow):
             did = "changed" if self.save_to is None else f"wrote to {self.save_to.name}:"
             self.main.show_message(f"{self.title}: {did} {len(result)} image(s)")
 
+    def show_file(self) -> bool:
+        """Say which file Run wrote. If the tree has it already, show it again and return true."""
+        assert self.save_to is not None
+        self.main.show_message(f"{self.title}: wrote {self.save_to.name}")
+        files = self.main.files
+        there = any(references.file_of(path) == self.save_to for group in files.groups() for path in files.paths(group))
+        if there:
+            self.main.refresh_files([self.save_to])
+        return there
+
     def show_marked(self, table: Any) -> ResultWindow:
         """Show ``table`` with its positions marked on the images; open a viewer if none has one of the files."""
         window = self.main.show_table(table, f"{self.title} · {self.subject}")
@@ -256,32 +297,37 @@ class BaseForm(ToolWindow):
         return self.job is not None
 
     def folder(self) -> Path | None:
-        """Return the "Save to" folder ("Save as" file), or ``None`` when empty or not used."""
+        """Return the "Save to" folder, or the file of "Save as"; ``None`` when empty or not used.
+
+        The name of a file alone goes next to the images, and without an ending it gets the usual one.
+        """
         text = self.ui.folder.text().strip()
-        return Path(text).expanduser() if self.writes() and text else None
+        if not self.writes() or not text:
+            return None
+        path, chosen = Path(text).expanduser(), self.main.files.targets()
+        if not self.one_file:
+            return path
+        if chosen is not None:
+            path = references.file_of(chosen[1][0]).parent / path  # that is ``path`` itself when it is a whole path
+        with suppress(ValueError):  # :meth:`file` says what is wrong with it
+            return _convert.target(path, self.file_kind)
+        return path
+
+    def file(self) -> Path:
+        """Return the file of "Save as"; raise ``ValueError`` when it cannot be written."""
+        path, chosen = self.folder(), self.main.files.targets()
+        if path is None:
+            raise ValueError("give the file to write in \"Save as\"")
+        _convert.target(path, self.file_kind)  # refuses a folder, and the ending of another kind
+        if chosen is not None and path.resolve() in references.files_of(chosen[1]):
+            raise ValueError(f"{path.name} is one of the files chosen: give another name")
+        return path
 
     def update_summary(self) -> None:
         """Say which files Run would work on now; without any, Run is disabled."""
         chosen = self.main.files.targets()
         self.ui.runButton.setEnabled(chosen is not None and not self.busy())
-        if self.busy():
-            self.ui.summary.setText("running…")
-        elif chosen is None:
-            self.ui.summary.setText("select files or a group")
-        else:
-            group, paths, whole = chosen
-            self.ui.summary.setText(f"applies to all {len(paths)} image(s) of {self.main.files.name(group)}" if whole
-                                    else f"applies to {len(paths)} image(s)")
-
-    def confirm(self, text: str) -> tuple[bool, bool]:
-        """Ask the user; return whether they said yes, and whether to stop asking (tests replace this)."""
-        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Question, self.title, text,
-                                    QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No,
-                                    self)
-        never = QtWidgets.QCheckBox("Don't ask again", box)
-        box.setCheckBox(never)
-        yes = box.exec() == QtWidgets.QMessageBox.StandardButton.Yes
-        return yes, yes and never.isChecked()
+        self.ui.summary.setText("running…" if self.busy() else self.applies_to(chosen))
 
     def _may_replace(self, files: Sequence[Path]) -> list[Path] | None:
         """Ask before replacing ``files``, all of one folder; return those that exist, or ``None`` for no."""
@@ -292,17 +338,6 @@ class BaseForm(ToolWindow):
         question = (f"{there[0].name} exists in {folder}. Replace it?" if len(files) == 1
                     else f"{len(there)} of the files exist in {folder}. Replace them?")
         return there if self.ask(question) else None
-
-    def _may_change(self, count: int) -> bool:
-        """Ask before changing the files themselves, once per form and only while the setting is on."""
-        if self.confirmed or not config.get("gui.confirm_in_place"):
-            return True
-        yes, never = self.confirm(f"{self.title}: change {count} file(s) themselves?\n"
-                                  "To keep them, choose a folder in \"Save to\".")
-        if never:
-            self.main.store({"gui.confirm_in_place": False})
-        self.confirmed = yes
-        return yes
 
     def run(self) -> Job | None:
         """Run the operation on the files chosen in the tree, as a job; return it, or ``None`` when refused."""
@@ -321,8 +356,11 @@ class BaseForm(ToolWindow):
         except ValueError as exc:
             self.main.show_error(self.title, exc)
             return None
-        if in_place and not self._may_change(len(references.files_of(paths))):
-            return None
+        if in_place:
+            question = (f"{self.title}: change {len(references.files_of(paths))} file(s) themselves?\n"
+                        "To keep them, choose a folder in \"Save to\".")
+            if not self.may_change(question):
+                return None
         outputs = [] if save_to is None else self.outputs(save_to, paths)
         there = self._may_replace(outputs)
         if there is None:
@@ -389,7 +427,7 @@ class BaseForm(ToolWindow):
     def _browse(self) -> None:
         if self.one_file:  # Run asks before replacing a file, so the dialog does not
             name, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "Save as", str(self.folder() or ""), self.kinds,
+                self, "Save as", str(self.folder() or ""), self.file_filter,
                 options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
             if name:
                 self.ui.folder.setText(name)

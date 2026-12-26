@@ -24,19 +24,18 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from astropy.table import QTable
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtWidgets
 
 from myrafgui import style
+from myrafgui.cards import CurrentHeader, show_value
 from myrafgui.forms.base import BaseForm, Operation, name_entries, read_number
 from myrafgui.forms.observatories import read_sites
-from myrafgui.hedit import Cards, read_cards, show_value
 from myrafgui.keywords import KeywordPicker
-from myrafgui.messages import error_text
 from myrafgui.ui.ui_header import Ui_Header
 from myrafgui.ui.ui_header_calculator import Ui_HeaderCalculator
 from myrafgui.widgets import offer, search_list
@@ -92,51 +91,6 @@ class HeaderForm(BaseForm):
             self.main.show_table(result, f"{self.showing} · {self.subject}")
         else:
             self.main.show_message(f"{self.showing}: nothing in {self.subject}")
-
-
-class CurrentHeader(QtCore.QObject):
-    """The header of the file last clicked in the tree, read again when MYRaf changes that file."""
-
-    changed = QtCore.Signal()
-
-    def __init__(self, window: MainWindow, parent: QtCore.QObject) -> None:
-        super().__init__(parent)
-        self.main = window
-        self.path: Path | None = None
-        self.cards: Cards = {}
-        self.error = ""  # why the file cannot be read
-        self._pending = False
-        window.files.selection_changed.connect(self._tree_changed)
-        window.files_changed.connect(self._files_changed)
-        self.read()
-
-    def read(self) -> None:
-        """Read the header of the file last clicked (without one, of the file read before)."""
-        self.path = self.main.files.current_file() or self.path
-        self.cards, self.error = {}, ""
-        if self.path is not None:
-            try:
-                self.cards = read_cards(self.path)
-            except Exception as exc:
-                logger.warning("cannot read the header of %s: %s", self.path, exc)
-                self.error = error_text(exc)
-        self.changed.emit()
-
-    def _tree_changed(self) -> None:
-        """Follow the tree once it has settled."""
-        if not self._pending:
-            self._pending = True
-            QtCore.QTimer.singleShot(0, self, self._follow)
-
-    def _follow(self) -> None:
-        self._pending = False
-        path = self.main.files.current_file()
-        if path is not None and path != self.path:
-            self.read()
-
-    def _files_changed(self, paths: Sequence[Path]) -> None:
-        if self.path in paths:
-            self.read()
 
 
 class HeaderKeywords(KeywordPicker):

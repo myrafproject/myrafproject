@@ -15,6 +15,7 @@ from PySide6 import QtWidgets
 from myrafgui import style
 from myrafgui.forms.base import BaseForm, Operation
 from myrafgui.ui.ui_astrometry import Ui_Astrometry
+from myrafgui.widgets import hide_text
 from myraflib._astrometry import MIN_SOURCES
 from myraflib.config import config
 from myraflib.utils import API_KEY_HELP
@@ -35,14 +36,10 @@ class AstrometryForm(BaseForm):
         self.form.keyHelp.setText(f'<a href="{API_KEY_HELP}">Get a free key</a>')
         self.form.keyHelp.setToolTip(API_KEY_HELP)
         self.form.keyHelp.setOpenExternalLinks(True)
-        self.form.showKey.toggled.connect(self._show_key)
+        hide_text(self.form.apiKey, self.form.showKey)
         self.form.uploadImage.toggled.connect(self._update_note)
         self.main.settings_changed.connect(self._setting_changed)
         self._update_note()
-
-    def _show_key(self, on: bool) -> None:
-        modes = QtWidgets.QLineEdit.EchoMode
-        self.form.apiKey.setEchoMode(modes.Normal if on else modes.Password)
 
     def _update_note(self) -> None:
         """Say what leaves this computer."""

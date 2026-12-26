@@ -14,9 +14,9 @@ from typing import cast
 from PySide6 import QtCore, QtWidgets
 
 from myrafgui import references
-from myrafgui.forms.base import IMAGES, BaseForm
+from myrafgui.forms.base import BaseForm
 from myrafgui.ui.ui_image_box import Ui_ImageBox
-from myrafgui.widgets import offer, search_list
+from myrafgui.widgets import FITS_FILES, offer, search_list
 
 
 def _follow_tree(form: BaseForm, owner: QtCore.QObject) -> QtCore.QTimer:
@@ -79,7 +79,7 @@ class ImageBox(QtWidgets.QWidget):
     def browse(self) -> None:
         """Ask for a file, and for one of its images when it has several, and choose it."""
         title = f"{self.form.title}: choose an image"
-        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, title, "", IMAGES)
+        name, _ = QtWidgets.QFileDialog.getOpenFileName(self, title, "", FITS_FILES)
         if not name:
             return
         images = references.in_file(Path(name))

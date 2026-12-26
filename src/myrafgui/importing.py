@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from myrafgui import references
 from myrafgui.filetree import STATS, Imported
-from myrafgui.jobs import Job, Reporter
+from myrafgui.jobs import Job, Reporter, for_each
 from myrafgui.messages import error_text
 from myrafgui.widgets import JobDialog
 from myraflib.fits import Fits
@@ -23,8 +23,6 @@ if TYPE_CHECKING:
     from myrafgui.main_window import MainWindow
 
 logger = logging.getLogger(__name__)
-
-FILE_FILTER = "FITS files (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fits.bz2 *.fits.fz);;All files (*)"
 
 
 @dataclass
@@ -40,26 +38,21 @@ class ImportResult:
 def read_files(paths: Sequence[Path], progress: Reporter, cancel: threading.Event) -> ImportResult:
     """Read the statistics (``imstat``) of every image of each file, in order, until done or ``cancel`` is set."""
     result = ImportResult()
-    progress.start("Importing", [len(paths)])
-    try:
-        for path in paths:
-            if cancel.is_set():
-                result.cancelled = True
-                break
-            known = path
-            try:
-                for known in references.in_file(path):
-                    image = Fits.from_path(known)
-                    table = image.imstat()
-                    name = str(image.pure_header().get("EXTNAME", "")) if image.hdu is not None else ""
-                    result.entries.append(Imported(known, {key: table[key][0] for key in STATS}, name))
-            except Exception as exc:
-                logger.warning("cannot import %s: %s", known, exc)
-                result.failed.append((known, error_text(exc)))
-            result.files += 1
-            progress.advance(0)
-    finally:
-        progress.close()
+
+    def read(path: Path) -> None:
+        known = path
+        try:
+            for known in references.in_file(path):
+                image = Fits.from_path(known)
+                table = image.imstat()
+                name = str(image.pure_header().get("EXTNAME", "")) if image.hdu is not None else ""
+                result.entries.append(Imported(known, {key: table[key][0] for key in STATS}, name))
+        except Exception as exc:
+            logger.warning("cannot import %s: %s", known, exc)
+            result.failed.append((known, error_text(exc)))
+        result.files += 1
+
+    result.cancelled = for_each("Importing", paths, read, progress, cancel)
     return result
 
 

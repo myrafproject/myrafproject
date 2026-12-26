@@ -29,6 +29,8 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 
 OPERATORS = ("+", "-", "*", "/", "**")
+FITS_ENDINGS = (".fits", ".fit", ".fts")
+PACKED_ENDINGS = (".gz", ".bz2", ".fz")  # after one of those, or alone
 # Resampling (shift, rotate, align): IRAF's interpolant and boundary names, and those the fast
 # (scipy) path can do; the rest need match_iraf=True.
 INTERPOLANTS = ("nearest", "linear", "poly3", "poly5", "spline3", "sinc", "lsinc", "drizzle")

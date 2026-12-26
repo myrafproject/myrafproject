@@ -20,7 +20,7 @@ from myrafgui.compare import CompareViewer
 from myrafgui.filetree import FileTree
 from myrafgui.forms.about import AboutDialog
 from myrafgui.hedit import HeditWindow
-from myrafgui.importing import FILE_FILTER, ImportDialog, read_in_background
+from myrafgui.importing import ImportDialog, read_in_background
 from myrafgui.jobs import Job, Jobs
 from myrafgui.marks import Layers
 from myrafgui.messages import error_text
@@ -31,7 +31,7 @@ from myrafgui.titles import MaximisedButtons, SubWindow
 from myrafgui.tools import GROUPS, Tool
 from myrafgui.ui.ui_main_window import Ui_MainWindow
 from myrafgui.viewer import Viewer
-from myrafgui.widgets import Toaster, ask_where
+from myrafgui.widgets import FITS_FILES, Toaster, ask_where
 from myraflib import temp, version_string
 from myraflib.config import config
 from myraflib.errors import ConfigError
@@ -327,7 +327,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def import_files(self, paths: Sequence[str | Path] | None = None) -> ImportDialog | None:
         """Import files into a new group (asking which, when ``paths`` is not given); return the import dialog."""
         if paths is None:
-            chosen, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "Import files", "", FILE_FILTER)
+            chosen, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "Import files", "", FITS_FILES)
             paths = chosen
         if not paths:
             return None

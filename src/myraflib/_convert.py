@@ -30,7 +30,7 @@ from astropy.time import Time
 from myraflib import _adv, _extensions, _planes, _plotting, _storage, _timing, _writing
 from myraflib._version import __version__
 from myraflib.errors import HeaderKeyError
-from myraflib.utils import Checker
+from myraflib.utils import FITS_ENDINGS, PACKED_ENDINGS, Checker
 
 if TYPE_CHECKING:
     from myraflib.fits import Fits
@@ -43,7 +43,7 @@ FITS_KINDS = ("single", "multi", "cube")
 MOVIES = ("mp4", "gif")
 FPS = 10.0
 PASSES = {"cube": 2, "adv": 2}  # how often ``write`` goes through all images; once for the other kinds
-_IS_FITS = re.compile(r"\.(fits?|fts)(\.(gz|bz2|fz))?$", re.IGNORECASE)
+_IS_FITS = re.compile(f"({'|'.join(FITS_ENDINGS)})({'|'.join(PACKED_ENDINGS)})?$".replace(".", r"\."), re.IGNORECASE)
 _OTHER_ENDINGS = (".mp4", ".gif", ".adv", ".avi", ".mov", ".mkv", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".pdf")
 
 Step = Callable[[], None]  # called for each image: it reports the progress, and raises when the user cancels
