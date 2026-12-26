@@ -1,11 +1,21 @@
 import tempfile
+import warnings
+from contextlib import contextmanager
 from pathlib import Path, PurePath
-from typing import Optional, Union, List, Tuple, Any
+from typing import Optional, Union, List, Tuple, Any, Iterator, Type
 
 import numpy as np
 
 from .error import NumberOfElementError
 from .models import NUMERICS
+
+
+@contextmanager
+def without_warnings(category: Type[Warning]) -> Iterator[None]:
+    """For a single call whose warnings are known, and say nothing to the user."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", category)
+        yield
 
 
 class Fixer:
