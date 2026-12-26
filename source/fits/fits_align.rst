@@ -7,7 +7,7 @@ Aligns the fits file with the given reference image.
 
 ------------
 
-.. method:: Fits.align(reference: Self, output=None, max_control_points=50, min_area=5, override=False) -> Self
+.. method:: Fits.align(reference: Self, output=None, max_control_points=50, min_area=5, override=False, detection_sigma=5) -> Self
 
     Aligns the fits file with the given reference image.
 
@@ -28,6 +28,9 @@ Aligns the fits file with the given reference image.
 
         ``min_area`` : ``int``, optional, default=5
             Minimum number of connected pixels to be considered a source.
+
+        ``detection_sigma`` : ``float``, optional, default=5
+            How many times the noise of the sky a source must be above it.
 
         ``override`` : ``bool``, optional, default=False
             If ``True``, will overwrite the ``output`` path if a file already exists.

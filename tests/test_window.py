@@ -144,7 +144,7 @@ def photometry(gui, window, images):
     return form
 
 
-@pytest.mark.parametrize("name", ["source_extraction"])
+@pytest.mark.parametrize("name", ["source_extraction", "daofind"])
 def test_photometry_is_that_of_the_library(photometry, images, name):
     getattr(photometry, name)()
     sources = images[0].extract(5, 5) if name == "source_extraction" else images[0].daofind(3, 3, 5)
@@ -174,3 +174,33 @@ def test_shift_goes_to_the_nearest_pixel(gui, window, images):
     out = Path(window.answers["get_directory"])
     for name, image, shift in zip(("image0", "image1", "image2"), images, [(0, 0), (3, -1), (-2, 2)]):
         np.testing.assert_allclose(Fits.from_path(str(out / f"{name}.fits")).data(), image.shift(*shift).data())
+
+
+def test_daofind_uses_the_threshold(photometry, images):
+    photometry.doubleSpinBoxDAOindThreshold.setValue(90)
+    photometry.daofind()
+    number = photometry.tableWidgetCoordinates.rowCount()
+    assert number == len(images[0].daofind(3, 3, 90)) < len(images[0].daofind(3, 3, 3))
+
+
+def test_photometry_uses_zmag(gui, window, photometry):
+    window.gui_functions.add_to_table(photometry.tableWidgetCoordinates, [["20.7", "30.6"]])
+    before = photometry.go_and_read()["mag"]
+    settings = gui.SettingsForm(window)
+    settings.doubleSpinBoxZMag.setValue(20.5)
+    np.testing.assert_allclose(photometry.go_and_read()["mag"], before - 4.5)
+
+
+@pytest.mark.parametrize("sigma", [5, 5000])
+def test_align_uses_the_detection_sigma(gui, window, images, sigma):
+    """No star is that bright, so there is nothing to align with."""
+    form = gui.AlignForm(window, images)
+    form.spinBoxMinArea.setValue(5)
+    form.doubleSpinDetectionSigma.setValue(sigma)
+    form.go()
+    if sigma == 5:
+        assert listed(window) == {"Aligned": ["image0.fits", "image1.fits", "image2.fits"]}
+        assert window.told == []
+    else:
+        assert listed(window) == {}
+        assert "3 files" in window.told[0]

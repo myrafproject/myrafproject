@@ -128,7 +128,7 @@ class Data(ABC):
     @abstractmethod
     def align(self, reference: Self, output: Optional[str] = None,
               max_control_points: int = 50, min_area: int = 5,
-              override: bool = False) -> Self:
+              override: bool = False, detection_sigma: float = 5) -> Self:
         ...
 
     @abstractmethod
@@ -380,7 +380,8 @@ class DataArray(ABC):
 
     @abstractmethod
     def align(self, other: Union[Fits, int] = 0, output: Optional[str] = None,
-              max_control_points: int = 50, min_area: int = 5) -> Self:
+              max_control_points: int = 50, min_area: int = 5,
+              detection_sigma: float = 5) -> Self:
         ...
 
     @abstractmethod

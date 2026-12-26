@@ -1139,7 +1139,8 @@ class FitsArray(DataArray):
         return self.__map("bin", lambda fits, out: fits.bin(binning_factor, func=func, output=out), output)
 
     def align(self, reference: Union[Fits, int] = 0, output: Optional[str] = None,
-              max_control_points: int = 50, min_area: int = 5) -> Self:
+              max_control_points: int = 50, min_area: int = 5,
+              detection_sigma: float = 5) -> Self:
         """
         Aligns the fits files with the given reference
 
@@ -1157,6 +1158,8 @@ class FitsArray(DataArray):
             find the transformation. [1]
         min_area: int, default=5
             Minimum number of connected pixels to be considered a source. [1]
+        detection_sigma: float, default=5
+            How many times the noise of the sky a source must be above it. [1]
 
         Returns
         -------
@@ -1180,7 +1183,7 @@ class FitsArray(DataArray):
 
         return self.__map(
             "align", lambda fits, out: fits.align(
-                the_reference, out, max_control_points=max_control_points, min_area=min_area
+                the_reference, out, max_control_points=max_control_points, min_area=min_area, detection_sigma=detection_sigma
             ), output
         )
 
