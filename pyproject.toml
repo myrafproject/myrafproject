@@ -7,7 +7,7 @@ name = "myraf"
 dynamic = ["version"]
 description = "MYRaf; an astropy wrapper for astronomical photometry"
 authors = [
-    { name = "Mohammad S.Niaei", email = "niaei@pardus.org.tr" },
+    { name = "Mohammad NIAEI", email = "mohammad.niaei@tubitak.gov.tr" },
     { name = "Yücel KILIÇ", email = "ykilic@iaa.es" }
 ]
 license = { file = "LICENSE" }
