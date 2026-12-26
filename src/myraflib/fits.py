@@ -17,23 +17,21 @@ from astropy.io.fits.header import Header
 from astropy.nddata import CCDData, block_reduce
 from astropy.stats import sigma_clipped_stats
 from astropy.visualization import ZScaleInterval
-from astropy.utils.exceptions import AstropyDeprecationWarning
 from astropy.wcs import FITSFixedWarning
 from astroquery.astrometry_net import AstrometryNet
 from astroquery.simbad import Simbad
 from ccdproc import cosmicray_lacosmic, subtract_bias, subtract_dark, flat_correct
 from matplotlib import pyplot as plt
 from mpl_point_clicker import clicker
-from photutils.aperture import CircularAperture, aperture_photometry
 from photutils.detection import DAOStarFinder
-from photutils.utils import calc_total_error
 from scipy import ndimage
-from sep import extract as sep_extract, Background, sum_circle
+from sep import extract as sep_extract, Background
 from typing_extensions import Self
 
 from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
 from .headers import name_of, of_image, read_wcs, replace_wcs, to_save, transform_wcs, without_wcs
 from .models import Data, NUMERICS
+from .photometry import measure, measure_sky, ring_of
 from .utils import Fixer, Check, without_warnings
 
 __all__ = ["Fits"]
@@ -139,7 +137,7 @@ class Fits(Data):
         .. math::
             mag = -2.5 * log(f) + 2.5 * log(t_e)
 
-            m_{err} = 1.0857 \times \frac{f}{f_e}
+            m_{err} = 1.0857 \times \frac{f_e}{f}
 
         Where :math:`f` is flux, :math:`t_e` is exposure time, and :math:`f_e` is flux error.
 
@@ -155,28 +153,19 @@ class Fits(Data):
         Returns
         -------
         Tuple[Union[int, float], Union[int, float]]
-            calculated magnitude and magnitude error.
-
-        Raises
-        ------
-        ZeroDivisionError
-            when the `flux` is `0`
+            calculated magnitude and magnitude error. Both are `nan` when there is no light, which is a
+            `flux` of `0` or below.
         """
         self.logger.info("Calculating Flux to Magnitude")
+
+        if not flux > 0:
+            return np.nan, np.nan
 
         mag = -2.5 * np.log10(flux)
         if exptime != 0:
             mag += 2.5 * np.log10(exptime)
 
-        if flux_error <= 0:
-            mag_err = 0.0
-        else:
-            mag_err = 1.0857 * flux_error / flux
-
-        if np.isinf(mag_err):
-            mag_err = 0
-
-        return mag + self.ZMag, mag_err
+        return mag + self.ZMag, 1.0857 * flux_error / flux
 
     @classmethod
     def from_image(cls, path: str) -> Self:
@@ -1483,18 +1472,74 @@ class Fits(Data):
             sources,
         ).rename(columns={"x": "xcentroid", "y": "ycentroid"})
 
-    def __total_error(self, exposure: float) -> Any:
-        """The error of each pixel. photutils still uses a function that Astropy will remove."""
-        with without_warnings(AstropyDeprecationWarning):
-            return calc_total_error(self.data(), self.background(), exposure)
+    def __photometry(self, packages: List[str], xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
+                     headers: Optional[Union[str, list[str]]],
+                     exposure: Optional[Union[str, float, int]],
+                     annulus: Optional[Tuple[Union[float, int], Union[float, int]]],
+                     gain: Union[str, float, int]) -> pd.DataFrame:
+        """The photometry of `packages`, one after the other. The sky and the coordinates are the same for all."""
+        the_header = self.header()
+
+        def number(value: Union[str, float, int]) -> float:
+            return float(the_header[value].iloc[0] if isinstance(value, str) else value)
+
+        exposure_to_use = 0.0 if exposure is None else number(exposure)
+        gain_to_use = number(gain)
+        if not gain_to_use > 0:
+            self.logger.error("The gain must be above 0")
+            raise ValueError(f"The gain must be above 0, it is {gain_to_use}")
+
+        new_xs, new_ys = Fixer.coordinate(xs, ys)
+        new_rs = list(Fixer.aperture(rs))
+        keys = list(Fixer.header(headers))
+        cards = [the_header[key].iloc[0] if key in the_header else None for key in keys]
+
+        data = self.data()
+        sky = measure_sky(data, new_xs, new_ys, ring_of(annulus, new_rs))
+
+        try:
+            places = [(each.ra.degree, each.dec.degree) for each in self.pixels_to_skys(new_xs, new_ys)["sky"]]
+        except Exception as e:
+            self.logger.info(f"Could not get ra, dec. {e}")
+            places = [(None, None)] * len(new_xs)
+
+        tables = []
+        for package in packages:
+            table = []
+            for new_r in new_rs:
+                fluxes, errors, flags = measure(package, data, new_xs, new_ys, new_r, sky, gain_to_use)
+                for x, y, (ra, dec), flux, error, flag, level, scatter in zip(
+                        new_xs, new_ys, places, fluxes, errors, flags, sky[0], sky[1]):
+                    snr = flux / error if error > 0 else np.nan
+                    mag, mag_err = self.flux_to_mag(flux, error, exposure_to_use)
+                    table.append([
+                        abs(self), package, x, y, ra, dec, new_r, flux, error, flag, snr, mag, mag_err,
+                        level, scatter, *cards
+                    ])
+            tables.append(pd.DataFrame(
+                table,
+                columns=[
+                    "image", "package", "xcentroid", "ycentroid", "ra", "dec", "aperture",
+                    "flux", "flux_error", "flag", "snr", "mag", "merr", "sky", "sky_rms", *keys
+                ]
+            ).set_index("image"))
+
+        # pandas will treat columns without any value in another way, which makes no difference here
+        with without_warnings(FutureWarning):
+            return pd.concat(tables)
 
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using sep
 
+        The sky is subtracted. `flux_error` has the noise of the star and of the sky, and `snr` is the
+        flux divided by it. `sky` and `sky_rms` are the level and the scatter of a pixel of the sky.
+
         Parameters
         ----------
         xs: Union[float, int, List[Union[float, int]]]
@@ -1507,6 +1552,12 @@ class Fits(Data):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1517,81 +1568,25 @@ class Fits(Data):
         ------
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
+        ValueError
+            when `annulus` is not a ring, or `gain` is not above 0
         """
         self.logger.info("Doing photometry (sep) on the image")
 
-        table = []
-
-        the_header = self.header()
-
-        if exposure is None:
-            exposure_to_use = 0.0
-        else:
-            if isinstance(exposure, (int, float)):
-                exposure_to_use = exposure
-            else:
-                exposure_to_use = float(the_header[exposure].iloc[0])
-
-        new_xs, new_ys = Fixer.coordinate(xs, ys)
-        new_rs = Fixer.aperture(rs)
-        new_headers = Fixer.header(headers)
-
-        headers_ = []
-        keys_ = []
-        for new_header in new_headers:
-            keys_.append(new_header)
-            try:
-                headers_.append(the_header[new_header].iloc[0])
-            except KeyError:
-                headers_.append(None)
-
-        data = self.data()
-        background = self.background()
-
-        clean_d = data - background.rms()
-        error = self.__total_error(exposure_to_use)
-        for new_r in new_rs:
-            fluxes, flux_errs, flags = sum_circle(
-                data,
-                new_xs, new_ys, new_r,
-                err=error
-            )
-            for x, y, flux, flux_err, flag in zip(new_xs, new_ys, fluxes,
-                                                  flux_errs, flags):
-                try:
-                    sky = self.pixels_to_skys(x, y).iloc[0].sky
-                    ra = sky.ra.degree
-                    dec = sky.dec.degree
-                except Exception as e:
-                    self.logger.info(f"Could not get ra, dec. {e}")
-                    ra = None
-                    dec = None
-
-                value = clean_d[int(x)][int(y)]
-                snr = np.nan if value < 0 else math.sqrt(value)
-                mag, mag_err = self.flux_to_mag(flux, flux_err,
-                                                exposure_to_use)
-                table.append(
-                    [
-                        abs(self), "sep", x, y, ra, dec, new_r, flux, flux_err,
-                        flag, snr, mag, mag_err, *headers_
-                    ]
-                )
-        return pd.DataFrame(
-            table,
-            columns=[
-                "image", "package", "xcentroid", "ycentroid", "ra", "dec", "aperture",
-                "flux", "flux_error", "flag", "snr", "mag", "merr", *keys_
-            ]
-        ).set_index("image")
+        return self.__photometry(["sep"], xs, ys, rs, headers, exposure, annulus, gain)
 
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using photutils
 
+        The sky is subtracted. `flux_error` has the noise of the star and of the sky, and `snr` is the
+        flux divided by it. `sky` and `sky_rms` are the level and the scatter of a pixel of the sky.
+
         Parameters
         ----------
         xs: Union[float, int, List[Union[float, int]]]
@@ -1604,6 +1599,12 @@ class Fits(Data):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1614,96 +1615,25 @@ class Fits(Data):
         ------
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
+        ValueError
+            when `annulus` is not a ring, or `gain` is not above 0
         """
         self.logger.info("Doing photometry (photutils) on the image")
 
-        table = []
-
-        the_header = self.header()
-
-        if exposure is None:
-            exposure_to_use = 0.0
-        else:
-            if isinstance(exposure, (int, float)):
-                exposure_to_use = exposure
-            else:
-                exposure_to_use = float(the_header[exposure].iloc[0])
-
-        new_xs, new_ys = Fixer.coordinate(xs, ys)
-        new_rs = Fixer.aperture(rs)
-        new_headers = Fixer.header(headers)
-
-        headers_ = []
-        keys_ = []
-        for new_header in new_headers:
-            keys_.append(new_header)
-            try:
-                headers_.append(the_header[new_header].iloc[0])
-            except KeyError:
-                headers_.append(None)
-
-        data = self.data()
-        background = self.background()
-
-        clean_d = data - background.rms()
-
-        for new_r in new_rs:
-            apertures = CircularAperture([
-                [new_x, new_y] for new_x, new_y in zip(new_xs, new_ys)
-            ], r=new_r)
-            error = self.__total_error(exposure_to_use)
-            phot_table = aperture_photometry(data, apertures, error=error)
-
-            for phot_line in phot_table:
-                value = clean_d[
-                    int(phot_line["xcenter"])
-                ][
-                    int(phot_line["ycenter"])
-                ]
-                snr = np.nan if value < 0 else math.sqrt(value)
-                mag, mag_err = self.flux_to_mag(
-                    phot_line["aperture_sum"],
-                    phot_line["aperture_sum_err"],
-                    exposure_to_use
-                )
-
-                try:
-                    sky = self.pixels_to_skys(phot_line["xcenter"].value, phot_line["ycenter"].value).iloc[0].sky
-                    ra = sky.ra.degree
-                    dec = sky.dec.degree
-                except Exception as e:
-                    self.logger.info(f"Could not get ra, dec. {e}")
-                    ra = None
-                    dec = None
-
-                table.append(
-                    [
-                        abs(self), "phu",
-                        phot_line["xcenter"],
-                        phot_line["ycenter"],
-                        ra, dec,
-                        new_r,
-                        phot_line["aperture_sum"],
-                        phot_line["aperture_sum_err"],
-                        None, snr, mag, mag_err, *headers_
-                    ]
-                )
-
-        return pd.DataFrame(
-            table,
-            columns=[
-                "image", "package", "xcentroid", "ycentroid", "ra", "dec", "aperture",
-                "flux", "flux_error", "flag", "snr", "mag", "merr", *keys_
-            ]
-        ).set_index("image")
+        return self.__photometry(["phu"], xs, ys, rs, headers, exposure, annulus, gain)
 
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         """
         Does a photometry using both sep and photutils
 
+        The sky is subtracted. `flux_error` has the noise of the star and of the sky, and `snr` is the
+        flux divided by it. `sky` and `sky_rms` are the level and the scatter of a pixel of the sky.
+
         Parameters
         ----------
         xs: Union[float, int, List[Union[float, int]]]
@@ -1716,6 +1646,12 @@ class Fits(Data):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1726,14 +1662,12 @@ class Fits(Data):
         ------
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
+        ValueError
+            when `annulus` is not a ring, or `gain` is not above 0
         """
-        tables = [
-            self.photometry_sep(xs, ys, rs, headers=headers, exposure=exposure),
-            self.photometry_phu(xs, ys, rs, headers=headers, exposure=exposure),
-        ]
-        # pandas will treat columns without any value in another way, which makes no difference here
-        with without_warnings(FutureWarning):
-            return pd.concat(tables)
+        self.logger.info("Doing photometry (sep and photutils) on the image")
+
+        return self.__photometry(["sep", "phu"], xs, ys, rs, headers, exposure, annulus, gain)
 
     def shift(self, x: int, y: int, output: Optional[str] = None, override: bool = False) -> Self:
         """

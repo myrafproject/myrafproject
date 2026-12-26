@@ -164,6 +164,95 @@
         </widget>
        </item>
        <item row="4" column="0" colspan="2">
+        <widget class="QGroupBox" name="groupBoxSky">
+         <property name="title">
+          <string>Sky Ring and Gain</string>
+         </property>
+         <layout class="QGridLayout" name="gridLayoutSky">
+          <item row="0" column="0">
+           <widget class="QLabel" name="labelSkyInner">
+            <property name="text">
+             <string>Inner Radius</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="1">
+           <widget class="QDoubleSpinBox" name="doubleSpinBoxSkyInner">
+            <property name="toolTip">
+             <string>Where the ring of the sky begins. Auto: 5 pixels outside the largest aperture</string>
+            </property>
+            <property name="specialValueText">
+             <string>Auto</string>
+            </property>
+            <property name="maximum">
+             <double>9999999.000000000000000</double>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="2">
+           <widget class="QLabel" name="labelSkyOuter">
+            <property name="text">
+             <string>Outer Radius</string>
+            </property>
+           </widget>
+          </item>
+          <item row="0" column="3">
+           <widget class="QDoubleSpinBox" name="doubleSpinBoxSkyOuter">
+            <property name="toolTip">
+             <string>Where the ring of the sky ends. Auto: 15 pixels outside the largest aperture</string>
+            </property>
+            <property name="specialValueText">
+             <string>Auto</string>
+            </property>
+            <property name="maximum">
+             <double>9999999.000000000000000</double>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="0">
+           <widget class="QLabel" name="labelGain">
+            <property name="text">
+             <string>Gain (e-/count)</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="1">
+           <widget class="QDoubleSpinBox" name="doubleSpinBoxGain">
+            <property name="toolTip">
+             <string>Electrons per count. The errors depend on it</string>
+            </property>
+            <property name="decimals">
+             <number>4</number>
+            </property>
+            <property name="minimum">
+             <double>0.000100000000000</double>
+            </property>
+            <property name="maximum">
+             <double>9999999.000000000000000</double>
+            </property>
+            <property name="value">
+             <double>1.000000000000000</double>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="2">
+           <widget class="QLabel" name="labelGainInHeader">
+            <property name="text">
+             <string>Gain in Header</string>
+            </property>
+           </widget>
+          </item>
+          <item row="1" column="3">
+           <widget class="QComboBox" name="comboBoxGainInHeader">
+            <property name="toolTip">
+             <string>The keyword that has the gain. None: the number on the left is used</string>
+            </property>
+           </widget>
+          </item>
+         </layout>
+        </widget>
+       </item>
+       <item row="5" column="0" colspan="2">
         <widget class="QGroupBox" name="groupBox_3">
          <property name="title">
           <string>Apertures Radius</string>
@@ -202,7 +291,7 @@
          </layout>
         </widget>
        </item>
-       <item row="5" column="0" colspan="2">
+       <item row="6" column="0" colspan="2">
         <widget class="QGroupBox" name="groupBox_4">
          <property name="title">
           <string>Header to Extract</string>
@@ -265,7 +354,7 @@
          </layout>
         </widget>
        </item>
-       <item row="6" column="0" colspan="2">
+       <item row="7" column="0" colspan="2">
         <widget class="QTabWidget" name="tabWidget_2">
          <property name="currentIndex">
           <number>0</number>

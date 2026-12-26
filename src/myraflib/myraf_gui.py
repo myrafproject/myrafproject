@@ -103,6 +103,9 @@ DEFAULT_SETTINGS = {
         "photometry": {
             "kind": 0,
             "exposure": "None",
+            "annulus": [0, 0],
+            "gain": 1.0,
+            "gain_header": "None",
             "apertures": [],
             "headers_to_extract": [],
             "sextractor": {
@@ -753,14 +756,20 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         self.pushButtonAddToHeaderToExtract.clicked.connect(self.select_header)
         self.pushButtonRemoveFromHeaderToExtract.clicked.connect(self.take_header)
 
+        # before the connections: what is loaded would be saved again while a part of it is still missing
+        self.load_settings()
+
         self.comboBoxPhotometryMethods.currentIndexChanged.connect(self.save_settings)
         self.comboBoxExposureInHeader.currentIndexChanged.connect(self.save_settings)
+        self.doubleSpinBoxSkyInner.valueChanged.connect(self.save_settings)
+        self.doubleSpinBoxSkyOuter.valueChanged.connect(self.save_settings)
+        self.doubleSpinBoxGain.valueChanged.connect(self.save_settings)
+        self.comboBoxGainInHeader.currentIndexChanged.connect(self.save_settings)
         self.doubleSpinBoxSexSigma.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxSexMinimumArea.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxDAOFindSigma.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxDAOFindFWHM.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxDAOindThreshold.valueChanged.connect(self.save_settings)
-        self.load_settings()
 
         self.pushButtonGO.clicked.connect(self.go)
 
@@ -810,6 +819,16 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         headers_to_extract = headers if headers else None
         exposure_in_header = None if exposure == "None" else exposure
 
+        gain_in_header = self.comboBoxGainInHeader.currentText()
+        gain = self.doubleSpinBoxGain.value() if gain_in_header == "None" else gain_in_header
+
+        annulus = self.doubleSpinBoxSkyInner.value(), self.doubleSpinBoxSkyOuter.value()
+        if annulus == (0, 0):
+            annulus = None
+        elif not 0 < annulus[0] < annulus[1]:
+            self.parent.gui_functions.error("The ring of the sky needs an outer radius that is larger than the inner one")
+            return
+
         save_file = self.parent.gui_functions.save_file("Save File", "Comma Seperated Value (*.csv)")
 
         if not save_file:
@@ -835,13 +854,13 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
                 if method == 0:
                     phot = fits.photometry(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
-                                           headers_to_extract, exposure_in_header)
+                                           headers_to_extract, exposure_in_header, annulus, gain)
                 elif method == 1:
                     phot = fits.photometry_sep(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
-                                               headers_to_extract, exposure_in_header)
+                                               headers_to_extract, exposure_in_header, annulus, gain)
                 else:
                     phot = fits.photometry_phu(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
-                                               headers_to_extract, exposure_in_header)
+                                               headers_to_extract, exposure_in_header, annulus, gain)
 
                 photometry.append(phot)
 
@@ -873,6 +892,13 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
             self.parent.logger.warning("Cannot set exposure header. Setting to default.")
             self.comboBoxExposureInHeader.setCurrentText("None")
 
+        # settings that an earlier version has written do not have these
+        inner, outer = settings["operations"]["photometry"].get("annulus", [0, 0])
+        self.doubleSpinBoxSkyInner.setValue(inner)
+        self.doubleSpinBoxSkyOuter.setValue(outer)
+        self.doubleSpinBoxGain.setValue(settings["operations"]["photometry"].get("gain", 1.0))
+        self.comboBoxGainInHeader.setCurrentText(settings["operations"]["photometry"].get("gain_header", "None"))
+
         self.listWidgetApertureRadii.clear()
         self.parent.gui_functions.add_to_list(
             self.listWidgetApertureRadii, settings["operations"]["photometry"]["apertures"]
@@ -899,6 +925,11 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         settings["operations"]["photometry"]["kind"] = self.comboBoxPhotometryMethods.currentIndex()
         settings["operations"]["photometry"]["exposure"] = self.comboBoxExposureInHeader.currentText()
+        settings["operations"]["photometry"]["annulus"] = [
+            self.doubleSpinBoxSkyInner.value(), self.doubleSpinBoxSkyOuter.value()
+        ]
+        settings["operations"]["photometry"]["gain"] = self.doubleSpinBoxGain.value()
+        settings["operations"]["photometry"]["gain_header"] = self.comboBoxGainInHeader.currentText()
         settings["operations"]["photometry"]["apertures"] = \
             self.parent.gui_functions.get_from_list(self.listWidgetApertureRadii)
         settings["operations"]["photometry"]["headers_to_extract"] = \
@@ -938,6 +969,9 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         self.comboBoxExposureInHeader.clear()
         self.parent.gui_functions.add_to_combo(self.comboBoxExposureInHeader, ["None"] + list(header_keys))
+
+        self.comboBoxGainInHeader.clear()
+        self.parent.gui_functions.add_to_combo(self.comboBoxGainInHeader, ["None"] + list(header_keys))
 
     def reset_transform(self):
         x, y, swap = self.canvas.get_transforms()
