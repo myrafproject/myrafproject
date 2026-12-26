@@ -1867,9 +1867,13 @@ class FitsArray(DataArray):
             if group not in headers.columns:
                 headers[group] = "N/A"
 
+        # The same objects, because a temporary file is deleted when its object goes
+        by_path = {abs(fits): fits for fits in self}
         grouped = {}
         for keys, df in headers.fillna("N/A").groupby(groups, dropna=False):
-            grouped[keys] = self.__class__.from_paths(df.index.tolist(), logger=self.logger, verbose=self.verbose)
+            grouped[keys] = self.__class__(
+                [by_path[path] for path in df.index], logger=self.logger, verbose=self.verbose
+            )
 
         return grouped
 
