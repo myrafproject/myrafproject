@@ -41,7 +41,7 @@ from ginga.qtw.ImageViewQt import CanvasView
 
 import myrafgui
 from myraflib import FitsArray, Fits, __version__
-from myraflib.error import Unsolvable
+from myraflib.error import NumberOfElementError, Unsolvable
 from myrafgui import Ui_MainWindow, Ui_FormDisplay, Ui_FormArithmetic, Ui_FormCombine, Ui_FormCosmicCleaner, \
     Ui_FormAlign, Ui_FormShift, Ui_FormRotate, Ui_FormHedit, Ui_FormBin, Ui_FormCrop, Ui_FormHeader, Ui_FormHSelect, \
     Ui_FormStatics, Ui_FormObservatory, Ui_FormHeaderCalculator, Ui_FormAbout, Ui_FormLog, Ui_FormCCDPROC, \
@@ -208,6 +208,26 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         if files:
             self.gui_functions.add_to_files(files, self.treeWidget)
 
+    def open_images(self, paths):
+        """Open the images that are there and tell the user which ones are not."""
+        try:
+            fits_array = FitsArray.from_paths(paths, on_error="skip")
+        except NumberOfElementError:
+            self.logger.warning(f"None of these files exist: {paths}")
+            self.gui_functions.toast("None of the files exist")
+            return None
+
+        self.tell_skipped(fits_array)
+        return fits_array
+
+    def tell_skipped(self, fits_array):
+        """Tell the user which images the last operation left out."""
+        if fits_array.skipped:
+            for each in fits_array.skipped:
+                self.logger.warning(str(each))
+            names = "\n".join(Path(each.file).name for each in fits_array.skipped[:10])
+            self.gui_functions.toast(f"{len(fits_array.skipped)} files are left out, see the log:\n{names}")
+
     def import_video(self):
         file = self.gui_functions.get_file(
             "Import a Video",
@@ -235,11 +255,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         warn = 0
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         drct = self.gui_functions.get_directory("Save Folder")
@@ -311,17 +328,15 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         group_name = list(files.keys())[0].text(0)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         list_of_header = list(fits_array[0].header().keys())
         item, ok = self.gui_functions.get_item("Select header(s)", "Headers", list_of_header)
         if ok:
             groups = fits_array.group_by(item)
+            self.tell_skipped(fits_array)
             for group, files in groups.items():
                 self.gui_functions.add_to_files(files.files(), self.treeWidget, f"{group_name}_{'_'.join(group)}")
 
@@ -341,11 +356,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         selected_files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(ArithmeticForm(self, fits_array))
@@ -362,11 +374,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             if not answer:
                 return
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         combine = CombineForm(self, fits_array, combine_type)
@@ -377,11 +386,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(AlignForm(self, fits_array))
@@ -391,11 +397,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(BinForm(self, fits_array))
@@ -405,11 +408,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(CropForm(self, fits_array))
@@ -419,11 +419,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(RotateForm(self, fits_array))
@@ -433,11 +430,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(ShiftForm(self, fits_array))
@@ -446,11 +440,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HeaderForm(self, fits_array))
@@ -459,11 +450,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HSelectForm(self, fits_array))
@@ -490,11 +478,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(CosmicCleanerForm(self, fits_array))
@@ -503,11 +488,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HeditForm(self, fits_array))
@@ -516,11 +498,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(CCDProcForm(self, fits_array))
@@ -529,11 +508,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HCalcForm(self, fits_array))
@@ -542,11 +518,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(PhotometryForm(self, fits_array))
@@ -555,11 +528,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(WCSForm(self, fits_array))
@@ -1897,6 +1867,7 @@ class HSelectForm(QWidget, Ui_FormHSelect):
         if file:
             header = self.parent.gui_functions.get_from_table_selected(self.tableWidgetHeaders)
             table = self.fits_array.hselect([h[0] for h in header])
+            self.parent.tell_skipped(self.fits_array)
             table.to_csv(file, index=True)
 
     def load(self):

@@ -14,7 +14,7 @@ import numpy as np
 
 from astropy.io.fits.header import Header
 
-from myraflib.error import NumberOfElementError, Unsolvable, NothingToDo
+from myraflib.error import ImageError, NumberOfElementError, Unsolvable, NothingToDo
 
 
 class TestFitsArray(unittest.TestCase):
@@ -586,28 +586,34 @@ class TestFitsArray(unittest.TestCase):
                              [value] * len(self.SAMPLE))
 
     def test_hedit_no_value(self):
-        self.SAMPLE.hedit("MSH")
+        with self.assertRaises(ImageError):
+            self.SAMPLE.hedit("MSH")
 
     def test_hedit_no_value_list(self):
-        self.SAMPLE.hedit(["MSH1", "MSH2"])
+        with self.assertRaises(ImageError):
+            self.SAMPLE.hedit(["MSH1", "MSH2"])
 
     def test_hedit_value_key_different(self):
-        self.SAMPLE.hedit(["MSH1", "MSH2"], "TEST")
+        with self.assertRaises(ImageError):
+            self.SAMPLE.hedit(["MSH1", "MSH2"], "TEST")
 
     def test_hedit_key_value_different(self):
-        self.SAMPLE.hedit("MSH", ["TEST1", "TEST2"])
+        with self.assertRaises(ImageError):
+            self.SAMPLE.hedit("MSH", ["TEST1", "TEST2"])
 
     def test_hedit_key_value_different_length(self):
-        self.SAMPLE.hedit(
-            ["MSH1", "MSH2", "MSH3"],
-            ["TEST1", "TEST2"]
-        )
+        with self.assertRaises(ImageError):
+            self.SAMPLE.hedit(
+                ["MSH1", "MSH2", "MSH3"],
+                ["TEST1", "TEST2"]
+            )
 
     def test_hedit_value_key_different_length(self):
-        self.SAMPLE.hedit(
-            ["MSH1", "MSH2"],
-            ["TEST1", "TEST2", "TEST3"]
-        )
+        with self.assertRaises(ImageError):
+            self.SAMPLE.hedit(
+                ["MSH1", "MSH2"],
+                ["TEST1", "TEST2", "TEST3"]
+            )
 
     def test_hedit_delete(self):
         self.SAMPLE.hedit("MSH", "TEST")
@@ -1644,13 +1650,11 @@ class TestFitsArray(unittest.TestCase):
 
     def test_phot_sep_exposure_does_not_exist(self):
         sources = self.SAMPLE.extract()
-        empty = self.SAMPLE.photometry_sep(
-            sources["xcentroid"], sources["ycentroid"], 10,
-            exposure="DOESNOTEXIST"
-        )
-        self.assertEqual(
-            len(empty), 0
-        )
+        with self.assertRaises(ImageError):
+            self.SAMPLE.photometry_sep(
+                sources["xcentroid"], sources["ycentroid"], 10,
+                exposure="DOESNOTEXIST"
+            )
 
     def test_phot_sep_exposure_numeric(self):
         sources = self.SAMPLE.extract()
@@ -1778,14 +1782,11 @@ class TestFitsArray(unittest.TestCase):
 
     def test_phot_phu_exposure_does_not_exist(self):
         sources = self.SAMPLE.extract()
-        empty = self.SAMPLE.photometry_phu(
-            sources["xcentroid"], sources["ycentroid"], 10,
-            exposure="DOESNOTEXIST"
-        )
-
-        self.assertEqual(
-            len(empty), 0
-        )
+        with self.assertRaises(ImageError):
+            self.SAMPLE.photometry_phu(
+                sources["xcentroid"], sources["ycentroid"], 10,
+                exposure="DOESNOTEXIST"
+            )
 
     def test_phot_phu_exposure_numeric(self):
         sources = self.SAMPLE.extract()
