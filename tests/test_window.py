@@ -204,3 +204,15 @@ def test_align_uses_the_detection_sigma(gui, window, images, sigma):
     else:
         assert listed(window) == {}
         assert "3 files" in window.told[0]
+
+
+@pytest.mark.parametrize("key, groups", [
+    ("EXPTIME", {"Night_10": 2, "Night_20": 1}), ("FILTER", {"Night_V": 3}), ("NAXIS1", {"Night_100": 3})
+])
+def test_split(window, images, key, groups):
+    window.gui_functions.add_to_files(images.files(), window.treeWidget, "Night")
+    select_group(window)
+    window.answers["get_item"] = key, True
+    window.split()
+    found = {name: len(files) for name, files in listed(window).items() if name != "Night"}
+    assert found == groups
