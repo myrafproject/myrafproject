@@ -133,3 +133,44 @@ def test_header_calculator_without_the_keywords(gui, window, images):
     form.comboBoxTimeInHeader.setCurrentText("FILTER")
     form.go()
     assert "3 files" in window.told[0]
+
+
+@pytest.fixture
+def photometry(gui, window, images):
+    form = gui.PhotometryForm(window, images)
+    window.gui_functions.add_to_list(form.listWidgetApertureRadii, ["4.0"])
+    form.comboBoxPhotometryMethods.setCurrentIndex(1)
+    form.go_and_read = lambda: (form.go(), pd.read_csv(window.answers["save_file"]))[1]
+    return form
+
+
+@pytest.mark.parametrize("name", ["source_extraction"])
+def test_photometry_is_that_of_the_library(photometry, images, name):
+    getattr(photometry, name)()
+    sources = images[0].extract(5, 5) if name == "source_extraction" else images[0].daofind(3, 3, 5)
+    expected = images.photometry_sep(sources["xcentroid"], sources["ycentroid"], 4.0)
+    table = photometry.go_and_read()
+    assert len(sources) >= len(STARS)
+    np.testing.assert_allclose(table["xcentroid"], expected["xcentroid"], atol=1e-3)
+    np.testing.assert_allclose(table["flux"], expected["flux"], rtol=1e-3)
+
+
+def test_selected_star_is_marked(photometry):
+    photometry.source_extraction()
+    photometry.tableWidgetCoordinates.selectRow(2)
+    photometry.draw_aperture()
+    colours = [each.color for each in photometry.canvas.canvas.objects[1:]]
+    assert colours == ["blue" if i == 2 else "red" for i in range(len(colours))]
+
+
+def test_shift_goes_to_the_nearest_pixel(gui, window, images):
+    """The first image is the reference: 20.9 to 18.0 is 3 pixels, not 2."""
+    form = gui.ShiftForm(window, images)
+    window.gui_functions.clear_table(form.tableWidgetAmount)
+    window.gui_functions.add_to_table(form.tableWidgetAmount, [["a", 18.0, 10.0], ["b", 20.9, 9.2], ["c", 16.4, 12.4]])
+    form.tableWidgetAmount.selectRow(0)
+    form.tableWidgetAmount.setCurrentCell(0, 0)
+    form.go()
+    out = Path(window.answers["get_directory"])
+    for name, image, shift in zip(("image0", "image1", "image2"), images, [(0, 0), (3, -1), (-2, 2)]):
+        np.testing.assert_allclose(Fits.from_path(str(out / f"{name}.fits")).data(), image.shift(*shift).data())
