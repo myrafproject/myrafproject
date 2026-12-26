@@ -247,7 +247,8 @@ class FitsArray(DataArray):
         path : str
             path of the file as string
         start_time: Time or float, optional
-            start time of the video
+            time of the first frame, a number is a Julian date. `MY-RELJD` of each frame is counted from
+            it, or from 0 if it is not given
         logger: Logger, optional
             The logger
         verbose: bool, default=False
@@ -265,33 +266,36 @@ class FitsArray(DataArray):
         ------
         FileNotFoundError
             when the file does not exist
+        ValueError
+            when the file is not a video, does not have a frame rate, or `start_time` is not a time
         """
         Fits.high_precision = cls.high_precision
 
         if not Path(path).exists():
             raise FileNotFoundError(f"{path} does not exist")
 
-        cap = cv2.VideoCapture(path)
-        frames = []
-        success, frame = cap.read()
-        fps = cap.get(cv2.CAP_PROP_FPS)
-
-        if isinstance(start_time, Time):
-            frame_number = start_time.jd
-        elif isinstance(start_time, float):
-            frame_number = start_time
-        else:
-            frame_number = 0
-
         try:
+            start = 0.0 if start_time is None else float(getattr(start_time, "jd", start_time))
+        except (TypeError, ValueError):
+            raise ValueError(f"start_time must be a Time or a Julian date, not {start_time!r}") from None
+
+        cap = cv2.VideoCapture(path)
+        frames: List[Fits] = []
+        try:
+            success, frame = cap.read()
+            if not success:
+                raise ValueError(f"{path} cannot be read as a video")
+
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            if not fps > 0:
+                raise ValueError(f"{path} does not have a frame rate, so the time of its frames is not known")
+
             while success:
                 gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                data = np.array(gray_frame)
-                fits_frame = Fits.from_data_header(data)
-                fits_frame.hedit(["MY-RELJD", "MY-EXPTM"], [frame_number / (fps * 86400), 1 / fps])
+                fits_frame = Fits.from_data_header(np.array(gray_frame))
+                fits_frame.hedit(["MY-RELJD", "MY-EXPTM"], [start + len(frames) / (fps * 86400), 1 / fps])
                 frames.append(fits_frame)
                 success, frame = cap.read()
-                frame_number += 1
         finally:
             cap.release()
 
