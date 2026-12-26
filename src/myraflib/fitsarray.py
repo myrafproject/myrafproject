@@ -10,7 +10,6 @@ from logging import getLogger, Logger
 from pathlib import Path
 from typing import List, Union, Any, Optional, Iterator, Dict, Callable
 
-import astroalign
 import cv2
 import numpy as np
 import pandas as pd
@@ -19,8 +18,6 @@ from astropy.io.fits.header import Header
 from astropy.nddata import CCDData
 from astropy.time import Time
 from astropy.visualization import ZScaleInterval
-from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
 from ccdproc import Combiner
 from matplotlib import pyplot as plt, animation
 from sep import Background
@@ -1284,37 +1281,16 @@ class FitsArray(DataArray):
             api_key, solve_timeout=solve_timeout, force_image_upload=force_image_upload
         )
 
-        ref_w = WCS(solved_fits.pure_header())
-
         fits_array = []
         outputs = Fixer.outputs(output, self)
 
         for fits, output_fit in zip(self.__verbosify(self), outputs):
-            t, (source_list, target_list) = astroalign.find_transform(
-                source=fits.data(),
-                target=the_reference.data(),
-                max_control_points=max_control_points,
-                min_area=min_area,
-            )
             try:
-                xs = target_list[:, 0].flatten()
-                ys = target_list[:, 1].flatten()
-
-                new_xs = source_list[:, 0].flatten()
-                new_ys = source_list[:, 1].flatten()
-
-                skys = ref_w.pixel_to_world(xs.tolist(), ys.tolist())
-                w = fit_wcs_from_points([new_xs, new_ys], skys)
-
-                temp_header = Header()
-                # temp_header.extend(fits.pure_header(), unique=True, update=True)
-                temp_header.extend(w.to_header(), unique=True)
-                fits_array.append(Fits.from_data_header(fits.data(), header=temp_header,
-                                                        output=output_fit))
-            except Unsolvable:
-                self.logger.info("No WCS found in header")
-            except AttributeError as e:
-                self.logger.info(e)
+                fits_array.append(fits.solve_from(
+                    solved_fits, output=output_fit, max_control_points=max_control_points, min_area=min_area
+                ))
+            except Unsolvable as error:
+                self.logger.error(error)
 
         return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
 

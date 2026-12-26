@@ -32,11 +32,8 @@ from astropy.utils.exceptions import AstropyWarning
 from astropy.coordinates import EarthLocation, SkyCoord, AltAz
 from astropy.io.fits import Header
 from astropy.time import Time
-from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
 
 from dateutil.relativedelta import relativedelta
-import astroalign
 
 from ginga.AstroImage import AstroImage
 from ginga.canvas.types.basic import Circle, Rectangle, Text
@@ -3585,25 +3582,7 @@ class WCSForm(QWidget, Ui_FormWCS):
                     progress.setLabelText("ABORT!")
                     break
 
-                ref_w = WCS(solved.pure_header())
-                t, (source_list, target_list) = astroalign.find_transform(
-                    source=fits.data(),
-                    target=solved.data()
-                )
-
-                xs = target_list[:, 0].flatten()
-                ys = target_list[:, 1].flatten()
-
-                new_xs = source_list[:, 0].flatten()
-                new_ys = source_list[:, 1].flatten()
-
-                skys = ref_w.pixel_to_world(xs.tolist(), ys.tolist())
-                w = fit_wcs_from_points([new_xs, new_ys], skys)
-
-                temp_header = Header()
-                # temp_header.extend(fits.pure_header(), unique=True, update=True)
-                temp_header.extend(w.to_header(), unique=True)
-                new_fits = Fits.from_data_header(fits.data(), header=temp_header, output=file_name)
+                new_fits = fits.solve_from(solved, output=str(file_name))
 
                 group_layer.setFirstColumnSpanned(True)
                 file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
