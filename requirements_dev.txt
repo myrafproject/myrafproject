@@ -1,24 +1,7 @@
-astroalign
-astropy
-astroquery
-ccdproc
-matplotlib
-mpl_point_clicker
-numpy==1.24.4
-opencv-python-headless
-pandas
-photutils
-python_dateutil
-sep
-typing_extensions
-scipy
-ginga
-PyQt5
-pyqtdarktheme
-tdqm
+-r requirements.txt
 pytest
 pytest-cov
+pytest-xdist
 mypy
 flake8
 tox
-tox-gh-actions

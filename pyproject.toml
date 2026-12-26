@@ -41,7 +41,6 @@ dependencies = [
     "PyQt5",
     "pyqtdarktheme",
     "tqdm",
-    "tox"
 ]
 
 [project.urls]
