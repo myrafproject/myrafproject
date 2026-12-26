@@ -1,3 +1,0 @@
-[console_scripts]
-im = commands:main
-myraf = myraf_gui:main
