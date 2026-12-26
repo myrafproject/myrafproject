@@ -1965,9 +1965,10 @@ class Fits(Data):
         header = self.pure_header()
         nx = header["NAXIS1"]
         ny = header["NAXIS2"]
-        polygon = self.pixels_to_skys([0, 0, nx, nx], [0, ny, ny, 0])
-        polygon_sstr = ", ".join(
-            [f"{round(each.ra.deg, 1)}, {round(each.dec.deg, 1)}" for each in polygon.sky.to_list()])
+        # the centre of the first pixel is 0, so its edge is at -0.5
+        left, right, bottom, top = -0.5, nx - 0.5, -0.5, ny - 0.5
+        polygon = self.pixels_to_skys([left, left, right, right], [bottom, top, top, bottom])
+        polygon_sstr = ", ".join(f"{each.ra.deg:.8f}, {each.dec.deg:.8f}" for each in polygon.sky.to_list())
 
         query = f"SELECT main_id, ra, dec FROM basic WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), POLYGON('ICRS', {polygon_sstr}))"
         results = Simbad.query_tap(query)
@@ -1980,7 +1981,7 @@ class Fits(Data):
         for each in results.to_pandas().to_numpy():
             sky = SkyCoord(each[1], each[2], unit="deg")
             x, y = self.skys_to_pixels(sky)[["xcentroid", "ycentroid"]].iloc[0].to_list()
-            if x < 0 or y < 0 or x > nx or y > ny:
+            if not (left <= x <= right and bottom <= y <= top):
                 continue
             data["name"].append(each[0])
             data["sky"].append(sky)
