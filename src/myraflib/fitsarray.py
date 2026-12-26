@@ -251,7 +251,7 @@ class FitsArray(DataArray):
     @classmethod
     def from_pattern(cls, pattern: str, logger: Optional[Logger] = None, verbose: bool = False) -> Self:
         """
-        Create a `FitsArray` from patterns
+        Create a `FitsArray` from patterns. The files are sorted by name.
 
         Parameters
         ----------
@@ -272,7 +272,7 @@ class FitsArray(DataArray):
         NumberOfElementError
             when the number of fits files is 0
         """
-        return cls.from_paths(glob(pattern), logger=logger, verbose=verbose)
+        return cls.from_paths(sorted(glob(pattern)), logger=logger, verbose=verbose)
 
     @classmethod
     def sample(cls, numer_of_samples: int = 10, logger: Optional[Logger] = None, verbose: bool = False) -> Self:
