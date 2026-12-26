@@ -52,7 +52,7 @@ class Fixer:
     def key_value_pair(keys: Union[str, List[str]],
                        values: Union[str, int, float, bool, List[Union[str, int, float, bool]]],
                        comments: Optional[Union[str, List[str]]] = None,
-                       ) -> Tuple[List[str], List[Union[str, float, int, bool]], List[str]]:
+                       ) -> Tuple[List[str], List[Union[str, float, int, bool]], List[Optional[str]]]:
         """
         Corrects keys, values pair for hedit.
 
@@ -63,12 +63,12 @@ class Fixer:
         values : Union[str, int, float, bool, List[Union[str, int, float, bool]]]
             values to added ot/updated on keys
         comments: Optional[Union[str, List[str]]]
-            cpmments to added ot/updated on keys
+            comments to be added or updated on keys
 
         Returns
         -------
-        Tuple[List[str], List[Union[str, float, int, bool]]]
-            tuple of keys and values
+        Tuple[List[str], List[Union[str, float, int, bool]], List[Optional[str]]]
+            tuple of keys, values and comments. A comment is `None` if it is not given.
 
         Raises
         ------
@@ -85,15 +85,10 @@ class Fixer:
         keys_to_use = keys if isinstance(keys, list) else [keys]
         values_to_use = values if isinstance(values, list) else [values]
 
-        if comments is None:
-            comments_ = [""] * len(values_to_use)
-        else:
-            if isinstance(comments, list):
-                comments_ = comments + [""] * (len(values_to_use) - len(comments))
-            else:
-                comments_ = [comments] + ([""] * (len(values_to_use) - 1))
+        given = comments if isinstance(comments, list) else [comments]
+        comments_to_use: List[Optional[str]] = [*given, *[None] * (len(values_to_use) - len(given))]
 
-        return keys_to_use, values_to_use, comments_
+        return keys_to_use, values_to_use, comments_to_use
 
     @staticmethod
     def fitsify(path: str) -> str:
