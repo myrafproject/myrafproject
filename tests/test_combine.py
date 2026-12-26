@@ -1,5 +1,7 @@
 """Combined images."""
 
+import inspect
+
 import numpy as np
 import pytest
 
@@ -170,3 +172,11 @@ class TestFlat:
     def test_lowest_value_must_be_positive(self, science, flat, way, value):
         with pytest.raises((ValueError, ImageError), match="min_value"):
             WAYS[way](science, flat, min_value=value)
+
+
+def test_cosmic_clean_without_a_kernel(make):
+    """The kernel of one image and of many is the same when none is given."""
+    image = make(np.random.default_rng(1).normal(1000, 5, (32, 32)), "sky.fits")
+    assert inspect.signature(FitsArray.cosmic_clean).parameters["psfk"].default is None
+    np.testing.assert_array_equal(FitsArray([image]).cosmic_clean(fsmode="convolve")[0].data(),
+                                  image.cosmic_clean(fsmode="convolve").data())
