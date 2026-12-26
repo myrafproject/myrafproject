@@ -15,10 +15,10 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
     QFont, QFontDatabase, QGradient, QIcon,
     QImage, QKeySequence, QLinearGradient, QPainter,
     QPalette, QPixmap, QRadialGradient, QTransform)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFormLayout,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPushButton, QSizePolicy, QSpacerItem,
-    QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox,
+    QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+    QListWidget, QListWidgetItem, QPushButton, QSizePolicy,
+    QSpacerItem, QStackedWidget, QVBoxLayout, QWidget)
 
 class Ui_ImportForm(object):
     def setupUi(self, ImportForm):
@@ -119,11 +119,17 @@ class Ui_ImportForm(object):
 
         self.videoLayout.setWidget(1, QFormLayout.ItemRole.FieldRole, self.start)
 
+        self.calibration = QCheckBox(self.videoPage)
+        self.calibration.setObjectName(u"calibration")
+        self.calibration.setEnabled(False)
+
+        self.videoLayout.setWidget(2, QFormLayout.ItemRole.FieldRole, self.calibration)
+
         self.videoNote = QLabel(self.videoPage)
         self.videoNote.setObjectName(u"videoNote")
         self.videoNote.setWordWrap(True)
 
-        self.videoLayout.setWidget(2, QFormLayout.ItemRole.FieldRole, self.videoNote)
+        self.videoLayout.setWidget(3, QFormLayout.ItemRole.FieldRole, self.videoNote)
 
         self.pages.addWidget(self.videoPage)
         self.cubePage = QWidget()
@@ -244,6 +250,10 @@ class Ui_ImportForm(object):
         self.start.setToolTip(QCoreApplication.translate("ImportForm", u"Time of the first frame (UTC), a date or a JD. Empty: the one shown in grey", None))
 #endif // QT_CONFIG(tooltip)
         self.start.setPlaceholderText(QCoreApplication.translate("ImportForm", u"the date of the video", None))
+#if QT_CONFIG(tooltip)
+        self.calibration.setToolTip(QCoreApplication.translate("ImportForm", u"The frames that an ADV file has for the calibration, instead of the main ones", None))
+#endif // QT_CONFIG(tooltip)
+        self.calibration.setText(QCoreApplication.translate("ImportForm", u"Calibration frames", None))
         self.videoNote.setText("")
         self.cubeLabel.setText(QCoreApplication.translate("ImportForm", u"Cube", None))
 #if QT_CONFIG(tooltip)

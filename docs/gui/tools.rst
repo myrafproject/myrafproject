@@ -4,7 +4,8 @@ Other tools
 :menuselection:`Help --> Find a tool…` (:kbd:`Ctrl+K`) finds everything that is in the menus. Type a part of its name, or of
 what it does, such as "dark" or "airmass", and press :kbd:`Return`.
 
-These are in the menu :guilabel:`Tools`. It also has :ref:`Import pictures, video or cube <tool-import>`.
+These are in the menu :guilabel:`Tools`. It also has :ref:`Import pictures, video or cube <tool-import>`
+and :ref:`Convert <tool-convert>`.
 
 .. _tool-arithmetic:
 

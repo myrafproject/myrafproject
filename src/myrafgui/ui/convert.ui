@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Convert</class>
+ <widget class="QWidget" name="Convert">
+  <layout class="QFormLayout" name="convertLayout">
+   <property name="leftMargin">
+    <number>0</number>
+   </property>
+   <property name="topMargin">
+    <number>0</number>
+   </property>
+   <property name="rightMargin">
+    <number>0</number>
+   </property>
+   <property name="bottomMargin">
+    <number>0</number>
+   </property>
+   <item row="0" column="0">
+    <widget class="QLabel" name="kindLabel">
+     <property name="text">
+      <string>To</string>
+     </property>
+     <property name="buddy">
+      <cstring>kind</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="0" column="1">
+    <widget class="QComboBox" name="kind">
+     <property name="sizePolicy">
+      <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+       <horstretch>0</horstretch>
+       <verstretch>0</verstretch>
+      </sizepolicy>
+     </property>
+     <property name="toolTip">
+      <string>The kind of file to write</string>
+     </property>
+     <item>
+      <property name="text">
+       <string>one FITS file for each image</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>one FITS file with all images</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>a FITS cube</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>a video (MP4)</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>an animated GIF</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>ADV (Astronomical Digital Video)</string>
+      </property>
+     </item>
+    </widget>
+   </item>
+   <item row="1" column="0">
+    <widget class="QLabel" name="fpsLabel">
+     <property name="text">
+      <string>Images per second</string>
+     </property>
+     <property name="buddy">
+      <cstring>fps</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="1" column="1">
+    <widget class="QDoubleSpinBox" name="fps">
+     <property name="toolTip">
+      <string>How fast the video goes. A GIF is shown with at most 50 by most programs</string>
+     </property>
+     <property name="decimals">
+      <number>2</number>
+     </property>
+     <property name="minimum">
+      <double>0.1</double>
+     </property>
+     <property name="maximum">
+      <double>1000.0</double>
+     </property>
+     <property name="value">
+      <double>10.0</double>
+     </property>
+    </widget>
+   </item>
+   <item row="2" column="0">
+    <widget class="QLabel" name="lowLabel">
+     <property name="text">
+      <string>Black at</string>
+     </property>
+     <property name="buddy">
+      <cstring>low</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="2" column="1">
+    <widget class="QLineEdit" name="low">
+     <property name="toolTip">
+      <string>The value that is black in every image. Empty: from the first image, as in a new viewer</string>
+     </property>
+     <property name="placeholderText">
+      <string>from the first image</string>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="0">
+    <widget class="QLabel" name="highLabel">
+     <property name="text">
+      <string>White at</string>
+     </property>
+     <property name="buddy">
+      <cstring>high</cstring>
+     </property>
+    </widget>
+   </item>
+   <item row="3" column="1">
+    <widget class="QLineEdit" name="high">
+     <property name="toolTip">
+      <string>The value that is white in every image. Empty: from the first image, as in a new viewer</string>
+     </property>
+     <property name="placeholderText">
+      <string>from the first image</string>
+     </property>
+    </widget>
+   </item>
+   <item row="4" column="1">
+    <widget class="QLabel" name="note">
+     <property name="text">
+      <string/>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

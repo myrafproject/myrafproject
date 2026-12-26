@@ -27,6 +27,7 @@ AIRMASS_TYPES = ("effective", "beginning", "middle", "end")
 CLEAN_TYPES = ("median", "medmask", "meanmask", "idw")
 FS_MODES = ("median", "convolve")
 PSF_MODELS = ("gauss", "gaussx", "gaussy", "moffat")
+FILE_KINDS = ("single", "multi", "cube", "mp4", "gif", "adv")
 SHELLS = ("bash", "zsh", "fish")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 

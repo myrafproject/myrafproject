@@ -28,6 +28,9 @@ Python 3.14 or newer. The last MYRaf 3, for Python 3.11, can still be installed 
   split into images, each with its own time, exposure or wavelength.
 - A file with several images, such as one for each CCD, gives all of them: `mosaic.fits[1]`, `mosaic.fits[2]`, named as in
   IRAF. An operation changes only its own image in the file, and copies of the images of one file are one file again.
+- Images can be written as another kind of file, and `myraf convert` and the window's *Convert* do the same: one FITS file
+  with all images, one for each, a FITS cube, an MP4 or GIF video, or ADV (Astronomical Digital Video). A cube and an ADV
+  file keep the header of every image. ADV files, as SharpCap records them for occultations, can be read, too.
 - Shift, rotate and bin can give the same pixels as IRAF; they are compared with the output of IRAF 2.18.1.
 - One set of settings and observatories for the library, the command line and the window.
 - The window remembers the options of every tool. Align, Shift and Rotate share theirs, so *As IRAF* is ticked once for all

@@ -219,6 +219,56 @@ In a cube of wavelengths or frequencies, each plane has its value in a keyword w
 or ``FREQ``. If the header has that keyword already, the new one is ``WAVE3``. The third axis also stays in the WCS of the
 image, as in the images that IRAF's ``imslice`` makes.
 
+.. _other-kinds:
+
+Other kinds of files
+~~~~~~~~~~~~~~~~~~~~
+
+:meth:`~myraflib.FitsArray.save` writes FITS files as the images came in. With ``save_as`` it writes another kind of file,
+and the first argument is its name:
+
+>>> images = FitsArray.from_cube("fast.fits")
+>>> images.save("again", save_as="cube")
+PosixPath('again.fits')
+
+.. list-table::
+   :header-rows: 1
+   :widths: 14 86
+
+   * - ``save_as``
+     - What it writes
+   * - ``"single"``
+     - One FITS file for each image, in the folder you name. The images of ``mosaic.fits`` are ``mosaic_1.fits``,
+       ``mosaic_2.fits`` and so on.
+   * - ``"multi"``
+     - One FITS file with every image in an extension, with its header, its mask and its uncertainty.
+   * - ``"cube"``
+     - One FITS cube of images of the same size.
+   * - ``"mp4"``, ``"gif"``
+     - A video in 256 grey levels, to look at or to show. ``fps`` is the number of images per second.
+   * - ``"adv"``
+     - An Astronomical Digital Video, as programs for occultations use it, with the time of each image.
+
+**Headers.** Neither a cube nor an ADV file has a header for each image. MYRaf keeps them nevertheless. The header of a cube
+has what is the same in all images, and a table with the name ``PLANES`` in the same file has the rest: one row for each
+image, and a column for each keyword. :meth:`~myraflib.FitsArray.from_cube` and :meth:`~myraflib.FitsArray.from_adv` give
+every image its own header back. IRAF and other programs read the cube and pass over the table. If the images were taken at
+equal steps, the third axis of the cube has their times, for these programs too.
+
+**Grey levels.** Black and white in a video are those of the first image, as :meth:`~myraflib.FitsArray.show` finds them, for
+all images alike. So you see when something gets brighter or fainter. ``limits=(100, 2500)`` sets them yourself.
+
+A video is for the eye, not for measuring. It shows row 0 at the bottom, as MYRaf's window does, but
+:meth:`~myraflib.FitsArray.from_video` makes the top row of any video row 0: the images of your own video come back upside
+down. A GIF counts in hundredths of a second, so 30 images per second become 33.
+
+**Whole numbers.** ADV holds whole numbers from 0 to 65535. The images of a camera fit as they are. Images with other
+values, such as calibrated ones, are scaled, all by the same factor. The factor is in the file, and
+:meth:`~myraflib.FitsArray.from_adv` gives the values back, exact to one part in 65535 of their range. Other programs show
+the numbers in the file.
+
+**Masks.** A cube, a video and an ADV file hold no masks and no uncertainties. A warning says so when images have them.
+
 When something fails
 ~~~~~~~~~~~~~~~~~~~~
 

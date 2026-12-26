@@ -32,6 +32,7 @@ dependencies = [
     "numpy",
     "opencv-python-headless",
     "photutils",
+    "pillow",
     "psutil",
     "scikit-image",
     "scipy",

@@ -203,6 +203,19 @@
         </widget>
        </item>
        <item row="2" column="1">
+        <widget class="QCheckBox" name="calibration">
+         <property name="enabled">
+          <bool>false</bool>
+         </property>
+         <property name="toolTip">
+          <string>The frames that an ADV file has for the calibration, instead of the main ones</string>
+         </property>
+         <property name="text">
+          <string>Calibration frames</string>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="1">
         <widget class="QLabel" name="videoNote">
          <property name="text">
           <string/>

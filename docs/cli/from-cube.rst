@@ -40,5 +40,7 @@ and when the first one starts if the header does not say that either:
    $ myraf from-cube bare.fits --step 0.5 --start-time 2026-12-01T20:00:00 --output-dir timed
    wrote 3 plane(s) to timed
 
+A cube that :doc:`convert` made gives every image its own header back.
+
 :ref:`cube-planes` has what MYRaf reads from the header of a cube. In the window:
 :menuselection:`Tools --> Import pictures, video or cube`.

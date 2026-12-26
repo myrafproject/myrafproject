@@ -1,5 +1,7 @@
 """The import form: FITS files from pictures (``from_images``), a video (``from_video``) or a cube (``from_cube``).
 
+An ADV file is a video that knows the time of each frame (``from_adv``).
+
 Unlike the other forms it does not work on the files of the tree: it takes
 its own, and writes the FITS files to the "Save to" folder, which must be
 given. They become a new group. Files with the same names in the folder are
@@ -34,7 +36,7 @@ PICTURES, VIDEO, CUBE = range(3)  # the entries of the list, and their pages
 NOTHING = ("add the pictures", "choose a video", "choose a FITS cube")
 FILTERS = {
     PICTURES: "Pictures (*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.webp);;All files (*)",
-    VIDEO: "Videos (*.mp4 *.mov *.avi *.mkv *.m4v *.wmv *.webm);;All files (*)",
+    VIDEO: "Videos (*.mp4 *.mov *.avi *.mkv *.m4v *.wmv *.webm *.adv);;All files (*)",
     CUBE: "FITS files (*.fits *.fit *.fts *.fits.gz *.fit.gz *.fits.bz2 *.fits.fz);;All files (*)",
 }
 SOURCES = {"file date": "the date in the video", "modification time": "when the file was last changed"}
@@ -52,12 +54,19 @@ class Found:
     size: int = 0  # bytes of their pixels
     note: str = ""
     start: str = ""
+    adv: _readers.AdvInfo | None = None  # of a video that is an ADV file
     cubes: list[_readers.Cube] = field(default_factory=list)
     planes: list[Planes] = field(default_factory=list)  # of each cube: their times, or wavelengths
 
 
 def look_into_video(path: Path) -> Found:
     """Return the number, size and time of a video's frames, as the file states them."""
+    if _readers.is_adv(path):
+        adv = _readers.adv_info(path)
+        more = f", and {adv.calibration} for the calibration" if adv.calibration else ""
+        return Found(path, adv.frames, adv.frames * adv.width * adv.height * adv.size,
+                     f"{adv.frames} frames of {adv.width} × {adv.height}{more}; the file has the time of each",
+                     adv.start or "the file does not say when", adv)
     count, rate, width, height = _readers.video_info(path)
     start, source = _readers.video_start(path)
     speed = f"{rate:.4g} per second" if rate else "no frame rate in the file: they will be one day apart"
@@ -97,6 +106,7 @@ class ImportForm(BaseForm):
         for kind, line in self.lines.items():
             line.textChanged.connect(lambda text, kind=kind: self._path_changed(kind))
         ui.hdu.currentIndexChanged.connect(lambda row: self._show_cube())
+        ui.calibration.toggled.connect(lambda checked: self.update_summary())
         for line in (ui.cubeStart, ui.cubeStep):
             line.textChanged.connect(lambda text: self._show_cube())
         ui.addButton.clicked.connect(lambda checked=False: self.choose())
@@ -190,6 +200,11 @@ class ImportForm(BaseForm):
         if kind == VIDEO:
             self.form.videoNote.setText(found.note if found is not None else "")
             self.form.start.setPlaceholderText(found.start if found is not None else "the date of the video")
+            adv = found.adv if found is not None else None
+            self.form.start.setEnabled(adv is None)  # the times in an ADV file are measured
+            self.form.calibration.setEnabled(adv is not None and adv.calibration > 0)
+            if not self.form.calibration.isEnabled():
+                self.form.calibration.setChecked(False)
         else:
             self.form.hdu.clear()
             self.form.hdu.addItems([f"{cube.hdu} · {cube.name}: {cube.planes} planes of {cube.width} × {cube.height}"
@@ -222,6 +237,9 @@ class ImportForm(BaseForm):
         if found is None:
             return [], 0
         if kind == VIDEO:
+            if found.adv is not None and self.form.calibration.isChecked():
+                adv = found.adv
+                return frame_names(found.path, adv.calibration), adv.calibration * adv.width * adv.height * adv.size
             return frame_names(found.path, found.count), found.size
         cube = self._cube()
         if cube is None:
@@ -250,6 +268,9 @@ class ImportForm(BaseForm):
             pictures = self.pictures()
             return lambda **options: FitsArray.from_images(pictures, **options), f"Pictures · {pictures[0].parent.name}"
         path = self.found[kind].path
+        if kind == VIDEO and self.found[kind].adv is not None:
+            calibration = self.form.calibration.isChecked()
+            return lambda **options: FitsArray.from_adv(path, calibration, **options), path.name
         if kind == VIDEO:
             text = self.form.start.text().strip()
             start = _readers.parse_start(Fixer.text_value(text)) if text else None

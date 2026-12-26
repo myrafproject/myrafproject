@@ -53,11 +53,33 @@ have:
 - *pictures*, such as PNG, JPEG and TIFF: each makes one image, in grey. :guilabel:`Add…` chooses them.
 - *a video*: each frame makes one image, with its own time in the header. *Starts at* is the time of the first frame, in
   UTC. If it is empty, MYRaf takes the time it shows there in grey: the date in the video or, without one, when the file was
-  last changed.
+  last changed. An ADV file, as programs for occultations write it, has the time of every frame, so there is nothing to
+  give. If it also has frames for the calibration, *Calibration frames* takes those instead.
 - *a FITS cube*: each plane makes one image, with the header of the cube and its own time or wavelength. MYRaf shows in grey
   what the cube says about it. If the times are not in the cube, or are wrong, give the time of the first plane in
   *Starts at*, and the seconds from one plane to the next in *Step (s)*. :ref:`cube-planes` has the details.
 
 *Save to* is the folder for the new files, and is always needed. They appear in the list as a new group.
 
-On the command line these are :doc:`/cli/from-image`, :doc:`/cli/from-video` and :doc:`/cli/from-cube`.
+On the command line these are :doc:`/cli/from-image`, :doc:`/cli/from-video`, :doc:`/cli/from-adv` and
+:doc:`/cli/from-cube`.
+
+.. _tool-convert:
+
+Convert
+-------
+
+:menuselection:`Tools --> Convert` writes the images you selected as another kind of file. Choose it in *To*:
+
+- *one FITS file for each image* takes a file with several images apart. *Save to* is the folder for the new files.
+- *one FITS file with all images* puts them together, each with its header.
+- *a FITS cube* needs images of one size. The headers are kept in a table in the file, and Import gives them back.
+- *a video (MP4)* and *an animated GIF* are for looking at. *Images per second* is their speed. *Black at* and *White at* are
+  the values that are black and white in every image. If they are empty, they come from the first image, so you see what
+  gets brighter or fainter.
+- *ADV (Astronomical Digital Video)* is for programs that work on occultations. It has the time of each image.
+
+For all but the first, *Save as* is the name of the file. A name alone puts it next to the images, and it gets the right
+ending. New FITS images appear in the list as a new group.
+
+:ref:`other-kinds` has more about each kind. On the command line: :doc:`/cli/convert`.

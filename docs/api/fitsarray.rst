@@ -16,6 +16,7 @@ Making one
    FitsArray.from_images
    FitsArray.from_video
    FitsArray.from_cube
+   FitsArray.from_adv
    FitsArray.restore
 
 The images in it

@@ -8,6 +8,10 @@ gives each its own header:
 - ``EXPTIME``, the exposure of one plane, when the header has it (``EXPTIME1``, ``EXPOSURE``).
 - For any other axis (wavelength, frequency...) the third axis of the WCS at this plane, with
   IRAF's cards for an image cut out of a cube, and a keyword named after the axis with its value.
+
+A cube that MYRaf wrote (see ``_convert``) has a table, ``PLANES``, with what only one image says: a
+column for each keyword that all images have, and the other cards as they are in the column ``CARDS``.
+There each plane gets the header its image had.
 """
 
 from __future__ import annotations
@@ -15,12 +19,14 @@ from __future__ import annotations
 import logging
 import re
 import warnings
-from typing import NamedTuple
+from collections.abc import Sequence
+from typing import Any, NamedTuple
 
 import numpy as np
 import numpy.typing as npt
 from astropy import units as u
 from astropy.io import fits
+from astropy.io.fits.verify import VerifyError
 from astropy.time import Time
 from astropy.wcs import WCS, FITSFixedWarning
 
@@ -38,6 +44,10 @@ _MJDS = ("MJD-OBS", "MJD-BEG", "MJD-STR")  # and as an MJD
 _CLOCKS = ("TIME-OBS", "UT", "UTC")
 _ENDS = ("DATE-AVG", "MJD-AVG", "DATE-END", "MJD-END")
 _IRAF_AXES = {"WCSDIM": 3, "WAXMAP01": "1 0 2 0 0 0 "}  # the image has the axes 1 and 2; the third is at its pixel 1
+TABLE, _LABEL, _CARDS = "PLANES", "IMAGE", "CARDS"  # the table of a cube that MYRaf wrote, and its own columns
+FIRST_START = "start of the first image (MYRaf)"  # the comments of what only the cube says, not its images
+ZERO_TIME = "the time axis counts from here (MYRaf)"
+PIXELS = "pixels (MYRaf)"
 _THIRD_AXIS_OF_IRAF = re.compile(r"^(LTV3|LTM3_\d|LTM\d_3|WAT3_\d+|WAXMAP\d+)$")
 
 
@@ -55,12 +65,16 @@ class Planes:
 
     ``step`` (seconds) and ``start`` are what the user gives; they count more than the header.
     ``hdul`` is the open file, needed only for an axis whose values are in a table of it (``-TAB``).
+    ``own`` are the cards of each plane, from the table of a cube that MYRaf wrote.
     """
 
     def __init__(self, header: fits.Header, count: int, step: float | None = None, start: Time | None = None,
-                 hdul: fits.HDUList | None = None) -> None:
+                 hdul: fits.HDUList | None = None, own: Sequence[Sequence[str]] | None = None) -> None:
         self._cube = header
         self._count = count
+        self._own, self._given = own, step is not None or start is not None
+        self._shared = _shared(header) if own is not None else header
+        self._moments = self._own_moments()
         self.notes: list[str] = []  # what a user should know, each a warning
         self.starts: Time | None = None
         self.source = ""  # where the times come from
@@ -70,11 +84,13 @@ class Planes:
         self.exposure, self._exposure_key = self._find_exposure()
         self._sky_moves = bool(_storage.axis_matrix(header)[:2, 2:].any())
         self._common = self._flat(0)  # the same for all planes, unless the sky moves from plane to plane
+        if own is not None and not self._given:  # the planes know it all themselves
+            self.notes.clear()
 
     def __str__(self) -> str:
         """Say what the planes are, in a line for the import form."""
         said = []
-        if self.starts is not None and self.step is not None:
+        if self.starts is not None and self.step:
             said.append(f"{self.step:.6g} s apart from {self.begin}")
         if self.axis is not None:
             first, last = self.axis.values[0], self.axis.values[-1]
@@ -101,7 +117,8 @@ class Planes:
             self.notes.append(f"CUNIT3 = {axis.unit!r} is no unit of time, so the time axis is left out")
             self.axis = axis = None
         self._seconds, self.source = self._offsets(step, axis)
-        start = given if given is not None else cube_start(self._cube)
+        first = cube_start(self._cube) if self._moments is None else self._moments[0]
+        start = given if given is not None else first
         only_date = start is None and (start := _bare_date(self._cube)) is not None
         if axis is not None and self.source == axis.name and given is None:
             if self._count > 1 or start is None:  # a single plane is the cube itself
@@ -130,6 +147,9 @@ class Planes:
         planes = np.arange(self._count, dtype=np.float64)
         if step is not None:
             return planes * step, "the step given"
+        if self._moments is not None:
+            seconds = np.asarray((self._moments - self._moments[0]).to_value(u.s), dtype=np.float64)
+            return (seconds, "the table of its images") if seconds.any() else (None, "")
         if axis is not None and (self._count == 1 or axis.values[0] != axis.values[-1]):
             return axis.values * (_seconds_in(axis.unit) or 1.0), axis.name
         for key in STEP_KEYS:
@@ -162,6 +182,8 @@ class Planes:
 
     def _find_exposure(self) -> tuple[float | None, str]:
         """Return the exposure of one plane and its keyword; ``None`` when the header has none for one plane."""
+        if self._own is not None:  # each has its own
+            return None, ""
         own = _positive(self._cube, "EXPTIME1")
         if own is not None:
             return own, "EXPTIME1"
@@ -186,23 +208,49 @@ class Planes:
 
     def header(self, plane: int) -> fits.Header:
         """Return the header of the plane number ``plane``, from 0."""
+        if self._own is not None:
+            header = self._own_header(plane)
+            if self._given and self.starts is not None:
+                self._put_times(header, self.starts[plane], _positive(header, "EXPTIME"))
+            return header
         header = self._flat(plane) if self._sky_moves else self._common.copy()
         if self.axis is not None:
             self._put_axis(header, plane, self.axis)
         if self.starts is not None:
-            self._put_times(header, self.starts[plane])
+            self._put_times(header, self.starts[plane], self.exposure)
         if self.exposure is not None and self._exposure_key != "EXPTIME":
             header["EXPTIME"] = (self.exposure, f"[s] one plane, from {self._exposure_key} (MYRaf)")
         return header
 
     def _flat(self, plane: int) -> fits.Header:
         """Return the header of the cube with the two axes of the plane number ``plane``, before its own cards."""
-        header = _storage.two_axes(self._cube, plane + 1).copy()
-        for key in [key for key in header if _THIRD_AXIS_OF_IRAF.match(key)]:
-            header.remove(key, ignore_missing=True, remove_all=True)
+        header = _without_third_axis(self._cube, plane + 1)
         if header.get("WCSDIM") == 3:
             header["WCSDIM"] = 2
         return header
+
+    def _own_header(self, plane: int) -> fits.Header:
+        """Return the header of an image that MYRaf wrote to the cube: what all share, and its own cards."""
+        assert self._own is not None
+        header = self._shared.copy()
+        for card in fits.Header.fromstring("".join(self._own[plane])).cards:
+            if card.keyword in header and card.keyword not in ("COMMENT", "HISTORY", ""):
+                header[card.keyword] = (card.value, card.comment)
+            else:
+                header.append(card)
+        return header
+
+    def _own_moments(self) -> Time | None:
+        """Return ``DATE-OBS`` of the images that MYRaf wrote to the cube; ``None`` when one has none."""
+        if self._own is None:
+            return None
+        times = []
+        for plane in range(self._count):
+            try:
+                times.append(_timing.header_time(self._own_header(plane)))
+            except HeaderKeyError:
+                return None
+        return Time([getattr(time, times[0].scale) for time in times])
 
     def _put_axis(self, header: fits.Header, plane: int, axis: Axis) -> None:
         """Write the place on the third axis: as a WCS axis, and as a keyword, which gives way to one already there."""
@@ -217,13 +265,13 @@ class Planes:
             header["WCSAXES"] = 3
         header.update({key: item for key, item in third.items() if item != ""} | _IRAF_AXES)
 
-    def _put_times(self, header: fits.Header, start: Time) -> None:
+    def _put_times(self, header: fits.Header, start: Time, exposure: float | None) -> None:
         """Write the start of a plane, and correct what else the header says about the time of the cube."""
         header["DATE-OBS"] = (text(start, self._scale), "start of the plane (MYRaf)")
         own = getattr(start, self._scale)
         moments = {"DATE-BEG": start, "MJD-OBS": start, "MJD-BEG": start}
-        if self.exposure is not None:
-            middle, end = start + self.exposure / 2 * u.s, start + self.exposure * u.s
+        if exposure is not None:
+            middle, end = start + exposure / 2 * u.s, start + exposure * u.s
             moments |= {"DATE-AVG": middle, "MJD-AVG": middle, "DATE-END": end, "MJD-END": end}
         for key, moment in moments.items():
             if key in header:
@@ -232,7 +280,7 @@ class Planes:
         for key in _CLOCKS:
             if isinstance(old := header.get(key), str) and ":" in old:
                 header[key] = text(own, self._scale) if "T" in old else text(own, self._scale).split("T")[1]
-        if self.exposure is None:
+        if exposure is None:
             for key in _ENDS:
                 header.remove(key, ignore_missing=True)
 
@@ -262,6 +310,103 @@ class Planes:
             self.notes.append(f"the values of the third axis ({kind}) cannot be read; the planes go without them")
             return None
         return Axis(name, unit, curved, np.gradient(curved) if self._count > 1 else np.full(1, matrix[2, 2]))
+
+
+def _without_third_axis(header: fits.Header, plane: float = 1.0) -> fits.Header:
+    """Return a copy of ``header`` with the two axes of a plane, and without IRAF's cards for the third one."""
+    flat = _storage.two_axes(header, plane).copy()
+    for key in [key for key in flat if _THIRD_AXIS_OF_IRAF.match(key)]:
+        flat.remove(key, ignore_missing=True, remove_all=True)
+    return flat
+
+
+# ----- the table of a cube that MYRaf wrote -----------------------------------------------
+
+
+def without_cube_cards(header: fits.Header) -> fits.Header:
+    """Return a copy of ``header`` without what belongs to a third axis, such as an image has that was in a cube."""
+    flat = _without_third_axis(header)
+    flat.remove("WCSDIM", ignore_missing=True)
+    return flat
+
+
+def _shared(header: fits.Header) -> fits.Header:
+    """Return what the images of a cube that MYRaf wrote share: its header without what only the cube says."""
+    shared = without_cube_cards(header)
+    for key, comment in (("DATE-OBS", FIRST_START), ("DATEREF", ZERO_TIME), ("CDELT1", PIXELS), ("CDELT2", PIXELS)):
+        if key in shared and shared.comments[key] == comment:
+            shared.remove(key)
+    return shared
+
+
+def table_of(own: Sequence[Sequence[str]], labels: Sequence[str]) -> fits.BinTableHDU:
+    """Return the table with what each image says for itself: ``own`` are its cards, as their texts."""
+    cards = [fits.Header.fromstring("".join(texts)).cards for texts in own]
+    columns = [fits.Column(_LABEL, f"{max(1, *map(len, labels))}A", array=np.array(labels))]
+    comments = {}
+    for key in dict.fromkeys(card.keyword for card in cards[0]):
+        found = [[card for card in one if card.keyword == key] for one in cards]
+        column = _column(key, [some[0] for some in found]) if all(len(some) == 1 for some in found) else None
+        if column is not None:
+            columns.append(column)
+            comments[key] = found[0][0].comment
+    lines = [[card.image[at:at + 80] for card in one if card.keyword not in comments
+              for at in range(0, len(card.image), 80)] for one in cards]
+    if longest := max(map(len, lines)):
+        texts = np.array([[*some, *[""] * (longest - len(some))] for some in lines])
+        columns.append(fits.Column(_CARDS, f"{80 * longest}A", dim=f"(80,{longest})", array=texts))
+    table = fits.BinTableHDU.from_columns(columns, name=TABLE)
+    for number, column in enumerate(columns, start=1):
+        if comments.get(column.name):
+            table.header.set(f"TCOMM{number}", comments[column.name], after=f"TFORM{number}")
+    table.header["COMMENT"] = "One row for each plane of the cube: what only its image says, and not all."
+    table.header["COMMENT"] = "MYRaf (from_cube) gives each image its header back with it."
+    return table
+
+
+def _column(key: str, cards: Sequence[fits.Card]) -> fits.Column | None:
+    """Return a column with the values of a keyword; ``None`` if they are not of one kind, or have several comments."""
+    if key in (_LABEL, _CARDS) or not re.fullmatch(r"[A-Z0-9_-]{1,8}", key) or cards[0].field_specifier:
+        return None
+    try:
+        values, comments = [card.value for card in cards], {card.comment for card in cards}
+    except VerifyError:
+        return None
+    kinds = {type(value) for value in values}
+    if len(kinds) > 1 or len(comments) > 1:
+        return None
+    kind = kinds.pop()
+    if kind is str:
+        return fits.Column(key, f"{max(1, *map(len, values))}A", array=np.array(values))
+    if kind is int and any(abs(value) >= 2 ** 63 for value in values):
+        return None
+    form = {bool: "L", int: "K", float: "D"}.get(kind)
+    return None if form is None else fits.Column(key, form, array=np.array(values))
+
+
+def read_table(hdul: fits.HDUList, count: int) -> tuple[list[list[str]] | None, str]:
+    """Return the own cards of each of the ``count`` planes of a cube that MYRaf wrote, and what a user should know.
+
+    ``None`` without a table; one with another number of rows belongs to other planes, and is not used.
+    """
+    for item in _storage.hdus(hdul):
+        if not isinstance(item, fits.BinTableHDU) or item.name != TABLE or _LABEL not in item.columns.names:
+            continue
+        if item.header["NAXIS2"] != count:
+            return None, (f"the table {TABLE} has {item.header['NAXIS2']} rows for {count} planes, so it is left out: "
+                          "the planes have only what the header of the cube says")
+        names = [name for name in item.columns.names if name != _LABEL]
+        columns = {name: np.array(item.data[name]) for name in names}
+        comments = {name: str(item.header.get(f"TCOMM{number}", ""))
+                    for number, name in enumerate(item.columns.names, start=1)}
+        return [_own_cards(row, columns, comments) for row in range(count)], ""
+    return None, ""
+
+
+def _own_cards(row: int, columns: dict[str, npt.NDArray[Any]], comments: dict[str, str]) -> list[str]:
+    cards = [fits.Card(name, values[row].item(), comments[name]).image
+             for name, values in columns.items() if name != _CARDS]
+    return cards + [str(line).ljust(80) for line in columns.get(_CARDS, np.empty((row + 1, 0)))[row] if line]
 
 
 def _curved_values(header: fits.Header, planes: npt.NDArray[np.float64], hdul: fits.HDUList | None, kind: str,
@@ -322,7 +467,7 @@ def _axis_times(header: fits.Header, axis: Axis, seconds: npt.NDArray[np.float64
     """
     scale = _SCALES.get(axis.name, _timing.header_scale(header))
     seconds = seconds + _number(header, "TIMEOFFS")
-    reference = _reference_time(header, scale)
+    reference = reference_time(header, scale)
     if reference is not None:
         return reference + seconds * u.s, False
     days = seconds / 86400.0
@@ -332,7 +477,7 @@ def _axis_times(header: fits.Header, axis: Axis, seconds: npt.NDArray[np.float64
     return (None, False) if start is None else (start + seconds * u.s, True)
 
 
-def _reference_time(header: fits.Header, scale: str) -> Time | None:
+def reference_time(header: fits.Header, scale: str) -> Time | None:
     """Return ``MJDREF``, ``JDREF`` or ``DATEREF``, in this order as in the standard; each can be in two parts."""
     for key, form in (("MJDREF", "mjd"), ("JDREF", "jd")):
         if key in header or f"{key}I" in header:

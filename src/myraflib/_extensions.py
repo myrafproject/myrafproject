@@ -14,7 +14,7 @@ import io
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -185,6 +185,18 @@ def write_copy(target: Path, source: Path, images: Images, overwrite: bool = Fal
         _write(new, source, old, images, everything=False, dtype=dtype)
         Checker.overwrite([target], overwrite)  # one that came in the meantime
     logger.debug("saved %s", target)
+
+
+def write_new(new: Path, images: Sequence[tuple[str, Callable[[], CCDData]]], dtype: Any = None) -> None:
+    """Write a file with an extension for each of ``images``, which are a name and a way to read the image.
+
+    The extensions are numbered (``EXTVER``), so that masks and uncertainties belong to one image each.
+    """
+    kind = fits.CompImageHDU if new.name.lower().endswith(".fz") else fits.ImageHDU
+    made = [_Hdu(0, fits.Header(), fits.PrimaryHDU, is_image=False)]
+    for number, (name, _) in enumerate(images, start=1):
+        made.append(_Hdu(number, fits.Header([("EXTNAME", name), ("EXTVER", number)]), kind, number, name))
+    _write(new, new, made, {number: read for number, (_, read) in enumerate(images, start=1)}, False, dtype)
 
 
 def places(numbers: Iterable[int]) -> dict[int, int | None]:

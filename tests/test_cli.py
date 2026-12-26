@@ -14,7 +14,7 @@ from astropy.io import fits
 from astropy.table import QTable
 
 import myrafcli
-from myraflib import _calibration, _detection, _geometry, _photometry, _timing, protocol, utils
+from myraflib import _calibration, _convert, _detection, _geometry, _photometry, _timing, protocol, utils
 from myraflib.errors import DisplayError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
@@ -79,8 +79,8 @@ def two_files(tmp_path: Path, star_file: Path) -> list[Path]:
 def test_every_shared_method_and_batch_method_has_a_command() -> None:
     myrafcli.build_parser()
     covered = {method for methods in _common.COMMANDS.values() for method in methods}
-    batch = {"from_video", "from_cube", "from_image", "from_images", "hselect", "group_by", "combine", "zero_combine",
-             "dark_combine", "flat_combine", "restore"}
+    batch = {"from_video", "from_cube", "from_adv", "from_image", "from_images", "hselect", "group_by", "combine",
+             "zero_combine", "dark_combine", "flat_combine", "restore", "save"}
     excluded = {"data", "ccd", "coordinate_picker"}  # Python objects, or clicks in a window
     missing = (set(protocol.METHODS) | batch) - excluded - covered
     assert not missing, f"no command for: {', '.join(sorted(missing))}"
@@ -100,6 +100,7 @@ def test_choices_match_the_library() -> None:
     assert _complete.SKY_ALGORITHMS == _photometry.SKY_ALGORITHMS
     assert _complete.BACKENDS == (_photometry.METHOD,)
     assert _complete.AIRMASS_TYPES == _timing.AIRMASS_TYPES
+    assert _complete.FILE_KINDS == tuple(_convert.KINDS)
 
 
 def test_help_of_combine_gives_the_library_s_defaults(capsys: pytest.CaptureFixture[str]) -> None:
@@ -793,6 +794,45 @@ def test_from_video_and_cube(capsys: pytest.CaptureFixture[str], caplog: pytest.
                        str(tmp_path / "t"))
     assert code == 0 and "wrote 2 plane(s)" in err and not caplog.text
     assert fits.getheader(tmp_path / "t" / "stack_00001.fits")["DATE-OBS"] == "2020-05-31T00:00:00.500"
+
+
+@pytest.mark.parametrize(("kind", "ending"), _convert.KINDS.items())
+def test_convert(capsys: pytest.CaptureFixture[str], two_files: list[Path], tmp_path: Path, kind: str,
+                 ending: str) -> None:
+    output = tmp_path / "new" / "all"
+    command = ["convert", *map(str, two_files), "--to", kind, "--output", str(output)]
+    code, out, err = run(capsys, *command)
+    written = output if kind == "single" else output.with_name(f"all{ending}")
+    assert (code, out, err.strip()) == (0, "", f"wrote 2 image(s) to {written}")
+    assert [path.name for path in output.iterdir()] == ["a.fits", "b.fits"] if kind == "single" else written.is_file()
+    code, _, err = run(capsys, *command)
+    assert code == 1 and "--overwrite" in err
+    assert run(capsys, *command, "--overwrite", "--quiet") == (0, "", "")
+
+
+def test_convert_there_and_back(capsys: pytest.CaptureFixture[str], two_files: list[Path], tmp_path: Path) -> None:
+    pattern = str(two_files[0].parent / "*.fits")
+    for kind, reader in (("cube", "from-cube"), ("adv", "from-adv")):
+        assert run(capsys, "convert", pattern, "--to", kind, "--output", str(tmp_path / "all"))[0] == 0
+        written = tmp_path / f"all{_convert.KINDS[kind]}"
+        code, _, err = run(capsys, reader, str(written), "--output-dir", str(tmp_path / kind))
+        assert code == 0 and "wrote 2" in err
+        for old, new in zip(two_files, sorted((tmp_path / kind).iterdir()), strict=True):
+            assert fits.getheader(new)["FILTER"] == fits.getheader(old)["FILTER"]
+            np.testing.assert_allclose(fits.getdata(new, memmap=False), fits.getdata(old, memmap=False), rtol=1e-3)
+    code, _, err = run(capsys, "from-adv", str(tmp_path / "all.adv"), "--calibration", "-o", str(tmp_path / "none"))
+    assert code == 1 and "no calibration frames" in err
+
+
+def test_convert_to_a_video(capsys: pytest.CaptureFixture[str], two_files: list[Path], tmp_path: Path) -> None:
+    from myraflib import _readers
+
+    files, output = [str(path) for path in two_files], str(tmp_path / "all.mp4")
+    code, _, err = run(capsys, "convert", *files, "--to", "mp4", "--output", output, "--fps", "2", "--limits", "0", "9")
+    assert code == 0 and _readers.video_info(tmp_path / "all.mp4")[:2] == (2, 2.0)
+    for option in (["--fps", "2"], ["--limits", "0", "9"]):
+        code, _, err = run(capsys, "convert", *files, "--to", "cube", "--output", str(tmp_path / "all"), *option)
+        assert code == 2 and f"{option[0]} is for --to mp4 and --to gif only" in err
 
 
 # ----- settings, observatories, temporary sessions, completion --------------------------

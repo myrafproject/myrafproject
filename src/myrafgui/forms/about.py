@@ -16,7 +16,7 @@ HOMEPAGE = "https://github.com/myrafproject/myrafproject"
 LINKS = {"Homepage": HOMEPAGE, "Report a problem": f"{HOMEPAGE}/issues",
          "Licence": "https://www.gnu.org/licenses/gpl-3.0.html"}
 LIBRARIES = ("astropy", "astroquery", "ccdproc", "photutils", "numpy", "scipy", "scikit-image", "matplotlib",
-             "opencv-python-headless", "ginga", "PySide6", "qt-themes")
+             "opencv-python-headless", "pillow", "ginga", "PySide6", "qt-themes")
 
 
 def versions() -> str:

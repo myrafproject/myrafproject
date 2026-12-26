@@ -31,4 +31,5 @@ Examples
    /data/frames/occultation_00002.fits  EXPTIME                     0.1 [s] one frame at the video frame rate (MYRaf)
 
 The time of each frame is worked out from the start and the frames per second. Many videos have no reliable date, so give
-``--start-time`` (UTC) if the times matter. In the window: :menuselection:`Tools --> Import pictures, video or cube`.
+``--start-time`` (UTC) if the times matter. A video that knows the time of each frame is an ADV file: read it with
+:doc:`from-adv`. In the window: :menuselection:`Tools --> Import pictures, video or cube`.

@@ -48,6 +48,8 @@ The examples use images like the sample that comes with MYRaf. This makes it:
    from-image
    from-video
    from-cube
+   from-adv
+   convert
    config
    observatory
    analyze
@@ -87,7 +89,12 @@ Sky positions
 Making FITS files
 -----------------
 
-.. commands:: from-image from-video from-cube
+.. commands:: from-image from-video from-cube from-adv
+
+Making other files
+------------------
+
+.. commands:: convert
 
 MYRaf itself
 ------------

@@ -16,15 +16,15 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, nullcontext
 from functools import partial
 from pathlib import Path
-from typing import Any, NamedTuple, Self, overload
+from typing import Any, Literal, NamedTuple, Self, overload
 
 import numpy as np
 import numpy.typing as npt
 from astropy.table import MaskedColumn, QTable, vstack
 
 from myraflib import (
-    _astrometry, _calibration, _extensions, _geometry, _header, _imcombine, _photometry, _plotting, _readers, _storage,
-    _timing, _worker, _writing, temp,
+    _astrometry, _calibration, _convert, _extensions, _geometry, _header, _imcombine, _photometry, _plotting, _readers,
+    _storage, _timing, _worker, _writing, temp,
 )
 from myraflib.errors import (
     Cancelled, FileFormatError, HeaderKeyError, OverCorrectionError, ShapeMismatchError, UnitMismatchError,
@@ -58,6 +58,11 @@ def frame_names(path: str | Path, count: int) -> list[str]:
 def picture_names(paths: Sequence[str | Path]) -> list[str]:
     """Return the file names of the FITS images made from pictures: ``<name>.fits``."""
     return [f"{file_stem(Path(path))}.fits" for path in paths]
+
+
+def single_names(images: FitsArray) -> list[str]:
+    """Return the file names of images that are written to a file each (``save_as="single"``)."""
+    return [name.alone for name in images._names]
 
 
 class _Name(NamedTuple):
@@ -255,6 +260,38 @@ class FitsArray:
         images = _readers.cube_planes(file, hdu, step, start, start_time)
         return cls._from_planes(images, file_stem(file), planes, planes * pixels * size, "from_cube", progress, workers,
                                 cancel, save_to, overwrite)
+
+    @classmethod
+    def from_adv(cls, path: str | Path, calibration: bool = False, progress: bool | Progress = False,
+                 workers: int | None = None, cancel: CancelEvent | None = None, save_to: str | Path | None = None,
+                 overwrite: bool = False) -> FitsArray:
+        """Return one image for each frame of an ADV file (Astronomical Digital Video, version 2).
+
+        Programs that record occultations, such as SharpCap, write such files. They have two kinds of
+        frames, and ``calibration=True`` gives those for the calibration instead of the main ones.
+
+        - ``DATE-OBS`` is the start of the exposure and ``EXPTIME`` its length, as the file says. A
+          time that is more than a day from those of the other frames is left out, with a warning:
+          it was written while the GPS had no fix.
+        - What the file says about the telescope, the camera and the place is in the usual keywords
+          (``TELESCOP``, ``CAMERA``, ``SITELAT``...), and so is what it says for each frame, such as
+          ``GAIN``. Anything else is a comment, or has a keyword made from its name.
+        - Frames in colour become grey. The top row of a frame becomes row 0, as in :meth:`from_video`.
+        - A file that :meth:`save` wrote gives the images back with their own headers.
+
+        Files of version 1 (AAV) and frames that are compressed are refused. The images are named
+        ``<file name>_00000.fits`` and so on.
+
+        With ``save_to`` (a folder) each image is written there as soon as it is read, and files
+        that are there already are refused unless ``overwrite``. Without it the images are in
+        memory, or in temporary files when they are too many for it.
+        """
+        file = Path(path)
+        info = _readers.adv_info(file)
+        count = info.calibration if calibration else info.frames
+        return cls._from_planes(_readers.adv_frames(file, calibration), file_stem(file), count,
+                                count * info.width * info.height * info.size, "from_adv", progress, workers, cancel,
+                                save_to, overwrite)
 
     @classmethod
     def _from_planes(cls, planes: Iterator[tuple[npt.NDArray[Any], Any]], stem: str, count: int, estimate: int,
@@ -659,24 +696,103 @@ class FitsArray:
 
     # ----- writing ------------------------------------------------------
 
-    def save(self, directory: str | Path, overwrite: bool = False,
-             dtype: npt.DTypeLike | None = None) -> FitsArray:
-        """Write every image into the folder ``directory`` and return a ``FitsArray`` of the new files.
+    @overload
+    def save(self, path: str | Path, overwrite: bool = False, dtype: npt.DTypeLike | None = None,
+             save_as: Literal["single", "multi"] | None = None) -> FitsArray: ...
+
+    @overload
+    def save(self, path: str | Path, overwrite: bool = False, dtype: npt.DTypeLike | None = None, *,
+             save_as: Literal["cube", "mp4", "gif", "adv"], limits: tuple[float, float] | None = None,
+             fps: float = _convert.FPS) -> Path: ...
+
+    @overload
+    def save(self, path: str | Path, overwrite: bool = False, dtype: npt.DTypeLike | None = None, *, save_as: str,
+             limits: tuple[float, float] | None = None, fps: float = _convert.FPS) -> FitsArray | Path: ...
+
+    def save(self, path: str | Path, overwrite: bool = False, dtype: npt.DTypeLike | None = None,
+             save_as: str | None = None, limits: tuple[float, float] | None = None,
+             fps: float = _convert.FPS) -> FitsArray | Path:
+        """Write every image into the folder ``path`` and return a ``FitsArray`` of the new files.
 
         An image keeps the name of the file it came from, whatever was done to it; one that never
         had a file is ``memory_N.fits``. Images of one file are written to one file again, with its
         primary header, and without the images of it that are not in this ``FitsArray``. Two files
         with the same name are refused, and so are files that are there already, unless
         ``overwrite``; then nothing is written. ``dtype`` is as for :meth:`Fits.save`.
+
+        ``save_as`` writes another kind of file. Then ``path`` is the file to write, but for
+        ``"single"``; without an ending it gets the usual one. A ``FitsArray`` of the new images is
+        returned for the first two, and the path of the file for the others:
+
+        - ``"single"``: one FITS file for each image in the folder ``path``. The images of
+          ``mosaic.fits`` are ``mosaic_1.fits``, ``mosaic_2.fits`` and so on.
+        - ``"multi"``: one FITS file with all images, each in an extension with its header, its mask
+          and its uncertainty.
+        - ``"cube"``: a FITS cube of images of the same size. Its header has what the headers of the
+          images have in common, and the table ``PLANES`` in the same file has the rest, one row for
+          each image; :meth:`from_cube` gives every image its header back. If the images were taken
+          at equal steps, or have wavelengths or the like at equal steps, the third axis says so.
+        - ``"mp4"`` or ``"gif"``: a video of ``fps`` frames per second in 256 grey levels, the first
+          row at the bottom as in :meth:`show`. ``limits`` are the values that are black and white in
+          every frame; without them they come from the first image, as in :meth:`show`.
+        - ``"adv"``: an Astronomical Digital Video, with the time and the exposure of each image and
+          its header, which :meth:`from_adv` reads. The format holds whole numbers from 0 to 65535;
+          images with other values are scaled, all alike, and :meth:`from_adv` undoes it.
+
+        A cube, a video and an ADV file hold no masks and no uncertainties; a warning says so.
         """
-        output = _Output.in_folder(directory, self._names, overwrite)
+        if save_as is not None:
+            return self._convert(path, save_as, overwrite, dtype, limits, fps)
+        output = _Output.in_folder(path, self._names, overwrite)
         saved = []
         for index, (image, name) in enumerate(zip(self._images, self._names, strict=True)):
             if name.hdu is None:
                 saved.append(image.save(output.target(index)[0], overwrite=overwrite, dtype=dtype))
             else:
-                saved.append(output.collect(name, partial(_pixels_once, image), dtype))
+                saved.append(output.collect(name, partial(_convert.pixels_once, image), dtype))
         return self._new(saved)
+
+    def _convert(self, path: str | Path, kind: str, overwrite: bool, dtype: npt.DTypeLike | None,
+                 limits: tuple[float, float] | None, fps: float) -> FitsArray | Path:
+        """Write the images as another kind of file (see :meth:`save`)."""
+        Checker.choice("save_as", kind, tuple(_convert.KINDS))
+        if not self._images:
+            raise ValueError("there are no images to write")
+        if kind not in _convert.MOVIES and limits is not None:
+            raise ValueError(f"limits are for a video or a GIF, not for save_as={kind!r}")
+        if kind not in _convert.FITS_KINDS and dtype is not None:
+            raise ValueError(f"dtype is for FITS files, not for save_as={kind!r}")
+        if limits is not None:
+            for limit in limits:
+                Checker.finite(limit, "limits")
+            if not limits[0] < limits[1]:
+                raise ValueError(f"limits={limits!r}: the first is black and must be below the second, which is white")
+        Checker.positive(fps, "fps")
+        names = single_names(self)
+        output = _Output.in_folder(path, names, overwrite) if kind == "single" else None
+        bar = _worker.open_progress(self.progress, "save", [len(self._images) * _convert.PASSES.get(kind, 1)])
+
+        def step() -> None:
+            _worker.check_cancel(self.cancel)
+            if bar is not None:
+                bar.advance(0)
+
+        try:
+            if output is not None:
+                saved = []
+                for index, image in enumerate(self._images):
+                    step()
+                    target = output.target(index)[0]
+                    _storage.save(_convert.pixels_once(image), target, overwrite, dtype)
+                    saved.append(Fits(path=target))
+                return self._new(saved)
+            file = _convert.target(path, kind)
+            _convert.write(kind, file, self._images, names, step, overwrite, dtype, limits, fps)
+        finally:
+            if bar is not None:
+                bar.close()
+        return self._new([Fits(path=file, hdu=number) for number in range(1, len(self._images) + 1)]
+                         ) if kind == "multi" else file
 
     # ----- header and arithmetic ----------------------------------------
 
@@ -1230,16 +1346,6 @@ class FitsArray:
         if values is None:
             values = self.timing(*options)
         return self._images_of("set_timing", save_to, *options, iraf_keys, each={"values": values})
-
-
-def _pixels_once(image: Fits) -> Any:
-    """Return the image, and do not keep it in memory when it was not there."""
-    was_loaded = image._is_loaded()
-    try:
-        return image._loaded()
-    finally:
-        if not was_loaded:
-            image._unload()
 
 
 def replace_files(folder: str | Path, write: Callable[[Path], FitsArray], images: FitsArray | None = None) -> FitsArray:

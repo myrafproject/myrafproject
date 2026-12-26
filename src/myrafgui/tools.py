@@ -11,6 +11,7 @@ from myrafgui.forms.analyze import StorageForm
 from myrafgui.forms.arithmetic import ArithmeticForm
 from myrafgui.forms.astrometry import AstrometryForm
 from myrafgui.forms.calibration import CCDProcForm, CombineForm, CosmicCleanForm
+from myrafgui.forms.converting import ConvertForm
 from myrafgui.forms.detection import DetectionForm
 from myrafgui.forms.geometry import BinForm, CropForm, RotateForm, ShiftForm
 from myrafgui.forms.header import HeaderCalculatorForm, HeaderForm, HselectForm
@@ -80,6 +81,8 @@ GROUPS: dict[str, tuple[Tool, ...]] = {
              lambda window: window.open_once(ArithmeticForm, "Arithmetic", 500, 340)),
         Tool("Import pictures, video or cube", "Make FITS files from pictures, a video or a FITS cube",
              lambda window: window.open_once(ImportForm, "Import", 520, 340)),
+        Tool("Convert", "Write images as one FITS file, a cube, a video, a GIF or ADV",
+             lambda window: window.open_once(ConvertForm, "Convert", 520, 320)),
         Tool("Analyze storage", "Restore or delete leftover temporary files",
              lambda window: window.open_once(StorageForm, "Analyze storage", 760, 400).refresh()),
         Tool("Observatories", "Your observatories",

@@ -118,6 +118,8 @@ RUNS: dict[str, list[Callable[[Any, Path], object]]] = {
     "Hselect": [lambda form, path: form.picker.choose(["OBJECT"])],
     "Header calculator": [lambda form, path: None, lambda form, path: _set(form, shift=True, amount="1")],
     "Arithmetic": [lambda form, path: _set(form, number="2")],
+    "Convert": [lambda form, path: (_set(form, kind=0), form.ui.folder.setText(str(path.parent / "singles"))),
+                lambda form, path: (_set(form, kind=3, low="1", high="2"), form.ui.folder.setText("new"))],
 }
 
 # The windows that call the library in their own way: which field gives an option.
@@ -126,6 +128,7 @@ OTHERS = {
                         "value_is_key": "fromKey"}},
     "Import pictures, video or cube": {
         "from_images": {"paths": "pictures"}, "from_video": {"path": "video", "start_time": "start"},
+        "from_adv": {"path": "video", "calibration": "calibration"},
         "from_cube": {"path": "cube", "hdu": "hdu", "step": "cubeStep", "start_time": "cubeStart"}},
 }
 
@@ -138,6 +141,7 @@ WITHOUT: dict[str, dict[str, str]] = {
     "pixels_to_skys": {"ys": "the positions are given together"},
     "skys_to_pixels": {"ra": "the positions are given together", "dec": "the positions are given together"},
     "background_map": {"overwrite": "the window asks"},
+    "save": {"dtype": "the type follows from the pixels (plan, v0.0.145)"},
 }
 
 # Methods that no form calls, and why.
@@ -149,7 +153,6 @@ ELSEWHERE = {
     **dict.fromkeys(("zero_correction", "dark_correction", "flat_correction"), "CCDProc does all three"),
     **dict.fromkeys(("from_path", "from_paths", "from_pattern"), "File → Import files, a row for each image"),
     **dict.fromkeys(("show", "coordinate_picker"), "the viewer"),
-    "save": "Save to of every form; the type follows from the pixels (plan, v0.0.145)",
     "restore": "Analyze storage",
 }
 
@@ -229,6 +232,7 @@ NOT_KEPT: dict[str, dict[str, str]] = {
     "Hselect": {"search": "finds a keyword"},
     "Header calculator": {"amount": MARKS},
     "Arithmetic": {"image": MARKS, "group": MARKS, "reverse": CHOICE},
+    "Convert": {"low": MARKS, "high": MARKS},
 }
 
 
@@ -250,7 +254,7 @@ def _change(widget: QtWidgets.QWidget) -> None:
         widget.setEditText("SKYPOS")
     elif isinstance(widget, QtWidgets.QComboBox):
         widget.setCurrentIndex((widget.currentIndex() + 1) % widget.count())
-    elif isinstance(widget, QtWidgets.QSpinBox):
+    elif isinstance(widget, QtWidgets.QSpinBox | QtWidgets.QDoubleSpinBox):
         before = widget.value()
         widget.stepUp()
         if widget.value() == before:
@@ -261,7 +265,8 @@ def _change(widget: QtWidgets.QWidget) -> None:
 
 def _inputs(form: BaseForm) -> list[QtWidgets.QWidget]:
     """Return what the user can fill in, choose or tick in a form. Round buttons say what to do: they are not kept."""
-    kinds = (QtWidgets.QCheckBox, QtWidgets.QComboBox, QtWidgets.QSpinBox, QtWidgets.QLineEdit)
+    kinds = (QtWidgets.QCheckBox, QtWidgets.QComboBox, QtWidgets.QSpinBox, QtWidgets.QDoubleSpinBox,
+             QtWidgets.QLineEdit)
     return [widget for widget in form.ui.body.findChildren(QtWidgets.QWidget) if isinstance(widget, kinds)
             and widget.objectName() and not widget.objectName().startswith("qt_")]
 

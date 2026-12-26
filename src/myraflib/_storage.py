@@ -747,6 +747,11 @@ def _whole_numbers(data: npt.NDArray[Any], target: np.dtype[Any], path: Path) ->
     return result
 
 
+def in_type(data: npt.NDArray[Any], target: np.dtype[Any], path: Path) -> npt.NDArray[Any]:
+    """Return ``data`` in the type ``target``, for the file ``path`` (see :func:`_whole_numbers`)."""
+    return _whole_numbers(data, target, path) if target.kind in "iu" else data.astype(target)
+
+
 def save(ccd: CCDData, path: Path, overwrite: bool = False, dtype: npt.DTypeLike | None = None) -> None:
     """Write ``ccd`` to ``path`` with its header, WCS, mask and uncertainty.
 
@@ -781,7 +786,7 @@ def stored(ccd: CCDData, path: Path, dtype: npt.DTypeLike | None = None) -> tupl
     data = np.asarray(ccd.data)
     target = np.dtype(dtype) if dtype is not None else smallest_dtype(data)
     # The smallest type is chosen so that everything fits.
-    pixels = _whole_numbers(data, target, path) if dtype is not None and target.kind in "iu" else data.astype(target)
+    pixels = data.astype(target) if dtype is None else in_type(data, target, path)
     header = full_header(ccd)
     for keyword in _STORAGE_KEYWORDS:
         header.remove(keyword, ignore_missing=True)

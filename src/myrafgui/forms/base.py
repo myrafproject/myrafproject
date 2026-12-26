@@ -156,7 +156,8 @@ class BaseForm(ToolWindow):
     closed = QtCore.Signal()
 
     makes_images: ClassVar[bool] = False
-    one_file: ClassVar[bool] = False
+    one_file: bool = False  # Run writes one file, whose name is in "Save as"
+    kinds: str = IMAGES  # the files that Browse… shows for "Save as"
     shared: ClassVar[Sequence[str]] = ()  # the keys of settings that other windows show too
 
     def __init__(self, window: MainWindow) -> None:
@@ -205,6 +206,10 @@ class BaseForm(ToolWindow):
     def writes(self) -> bool:
         """Return whether Run would change or make images, as the fields are now."""
         return self.makes_images
+
+    def outputs(self, save_to: Path, paths: Sequence[Path]) -> list[Path]:
+        """Return the files that Run writes to ``save_to``, so that it can ask before it replaces any."""
+        return [save_to] if self.one_file else copies_in(save_to, paths)
 
     def done(self, result: Any) -> None:
         """Show ``result`` (on the main thread): a table in a result window, images as a message how many."""
@@ -318,17 +323,21 @@ class BaseForm(ToolWindow):
             return None
         if in_place and not self._may_change(len(references.files_of(paths))):
             return None
-        there = self._may_replace([] if save_to is None else [save_to] if self.one_file else copies_in(save_to, paths))
+        outputs = [] if save_to is None else self.outputs(save_to, paths)
+        there = self._may_replace(outputs)
         if there is None:
             return None
         self.main.store(self.values())
         self.save_to, self.paths = save_to, paths
         self.subject = name if whole else paths[0].name if len(paths) == 1 else f"{len(paths)} images of {name}"
 
+        one_file = self.one_file
+        copies = save_to is not None and set(outputs) == set(copies_in(save_to, paths))  # they keep the files' names
+
         def work(progress: Progress, cancel: CancelEvent) -> Any:
             images = FitsArray.from_paths(paths, progress=progress, cancel=cancel)
-            if save_to is not None and there and not self.one_file:
-                return replace_files(save_to, lambda folder: operation(images, folder), images)
+            if save_to is not None and there and not one_file:
+                return replace_files(save_to, lambda folder: operation(images, folder), images if copies else None)
             return operation(images, save_to) if writes else operation(images)
 
         def result(value: Any) -> None:
@@ -380,7 +389,7 @@ class BaseForm(ToolWindow):
     def _browse(self) -> None:
         if self.one_file:  # Run asks before replacing a file, so the dialog does not
             name, _ = QtWidgets.QFileDialog.getSaveFileName(
-                self, "Save as", str(self.folder() or ""), IMAGES,
+                self, "Save as", str(self.folder() or ""), self.kinds,
                 options=QtWidgets.QFileDialog.Option.DontConfirmOverwrite)
             if name:
                 self.ui.folder.setText(name)

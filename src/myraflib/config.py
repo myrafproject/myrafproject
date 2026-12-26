@@ -73,6 +73,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "bin": {"x": 2, "y": 2, "method": "average"},
         },
         "ccdproc": {"exposure": "auto", "force": False},
+        "convert": {"kind": "single", "fps": 10.0},  # the form's; kind: as save_as of FitsArray.save
         "photometry": {
             # IRAF's options. kind: v3's choice of back end, which v4 does not have.
             "kind": 0,
