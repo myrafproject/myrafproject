@@ -1,13 +1,14 @@
 """What becomes of a header when the pixels of its image change."""
 
 import re
+from pathlib import Path
 from string import ascii_uppercase
 from typing import Any, Dict, List, Sequence, Tuple
 
 import numpy as np
 from astropy.io.fits.header import Header
 
-__all__ = ["EXPOSURES", "of_image", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
+__all__ = ["EXPOSURES", "name_of", "of_image", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
 
 # Keywords with the exposure time
 EXPOSURES = ("EXPTIME", "EXPOSURE", "XPOSURE", "EXP_TIME", "ITIME", "DARKTIME", "MY-EXPTM")
@@ -21,6 +22,11 @@ WCS_KEYWORD = re.compile(
 )
 
 Polynomial = Dict[Tuple[int, int], float]
+
+
+def name_of(file: Path) -> str:
+    """The name of a file for a header, which can have ASCII only."""
+    return file.name.encode("ascii", "replace").decode()
 
 
 def of_image(primary: Header, extension: Header) -> Header:
