@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 from astropy.io import fits as fts
 from astropy.io.fits import Header
+from astropy.table import Table
+from astroquery.simbad import Simbad
 
 from myraflib import Fits, FitsArray
 
@@ -29,3 +31,16 @@ def make(tmp_path):
         return Fits.from_path(str(path))
 
     return _make
+
+
+@pytest.fixture(autouse=True)
+def simbad(monkeypatch):
+    """No test asks SIMBAD, which is not always there. The answer is Alnitak and a star outside the image."""
+    queries = []
+
+    def query_tap(query, **_):
+        queries.append(query)
+        return Table({"main_id": ["* zet Ori", "far away"], "ra": [85.18969, 95.0], "dec": [-2.5, 10.0]})
+
+    monkeypatch.setattr(Simbad, "query_tap", query_tap)
+    return queries
