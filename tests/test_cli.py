@@ -804,7 +804,10 @@ def test_convert(capsys: pytest.CaptureFixture[str], two_files: list[Path], tmp_
     code, out, err = run(capsys, *command)
     written = output if kind == "single" else output.with_name(f"all{ending}")
     assert (code, out, err.strip()) == (0, "", f"wrote 2 image(s) to {written}")
-    assert [path.name for path in output.iterdir()] == ["a.fits", "b.fits"] if kind == "single" else written.is_file()
+    if kind == "single":
+        assert sorted(path.name for path in output.iterdir()) == ["a.fits", "b.fits"]
+    else:
+        assert written.is_file()
     code, _, err = run(capsys, *command)
     assert code == 1 and "--overwrite" in err
     assert run(capsys, *command, "--overwrite", "--quiet") == (0, "", "")
