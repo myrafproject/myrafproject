@@ -1270,8 +1270,33 @@ class Fits(Data):
         self.logger.error("This Data is already dark corrected")
         raise OverCorrection("This Data is already dark corrected")
 
+    def __flat(self, master_flat: Self, min_value: Optional[float]) -> CCDData:
+        """The flat without values that the data can't be divided by."""
+        flat = master_flat.ccd()
+
+        if min_value is None:
+            bad = ~(flat.data > 0)
+            if bad.all():
+                self.logger.error("The flat has no light")
+                raise ValueError("No pixel of the flat is above 0")
+            # As ccdproc does with masked pixels: the mean of the others is a division by 1
+            value, what = flat.data[~bad].mean(), "are 0 or below. The data stays as it is there"
+        else:
+            if not min_value > 0:
+                self.logger.error("min_value must be above 0")
+                raise ValueError(f"min_value must be above 0, it is {min_value}")
+            bad = ~(flat.data >= min_value)
+            value, what = min_value, f"are below {min_value}, which is used for them"
+
+        if bad.any():
+            self.logger.warning(f"{np.count_nonzero(bad)} pixels of the flat {name_of(master_flat.file)} {what}")
+            flat.data = np.where(bad, value, flat.data)
+
+        return flat
+
     def flat_correction(self, master_flat: Self, output: Optional[str] = None,
-                        override: bool = False, force: bool = False) -> Self:
+                        override: bool = False, force: bool = False,
+                        min_value: Optional[float] = None) -> Self:
         """
         Does flat correction of the data
 
@@ -1285,6 +1310,9 @@ class Fits(Data):
             If True will overwrite the output if a file is already exists.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1300,7 +1328,7 @@ class Fits(Data):
         self.logger.info("Making flat correction on the image")
 
         if "MY-FLAT" not in self.header() or force:
-            flat_corrected = flat_correct(self.ccd(), master_flat.ccd())
+            flat_corrected = flat_correct(self.ccd(), self.__flat(master_flat, min_value))
             header = self.pure_header()
             header["MY-FLAT"] = name_of(master_flat.file)
 
@@ -1314,7 +1342,8 @@ class Fits(Data):
 
     def ccdproc(self, master_zero: Optional[Self] = None, master_dark: Optional[Self] = None,
                 master_flat: Optional[Self] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                override: bool = False, force: bool = False) -> Self:
+                override: bool = False, force: bool = False,
+                min_value: Optional[float] = None) -> Self:
         """
         Does ccdproc correction of the data. can be zero, dark, or flat in any combination
 
@@ -1334,6 +1363,9 @@ class Fits(Data):
             If True will overwrite the output if a file is already exists.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1377,7 +1409,7 @@ class Fits(Data):
 
         if master_flat:
             if "MY-FLAT" not in self.header() or force:
-                corrected = flat_correct(corrected, master_flat.ccd())
+                corrected = flat_correct(corrected, self.__flat(master_flat, min_value))
                 header["MY-FLAT"] = name_of(master_flat.file)
 
         return self.__class__.from_data_header(

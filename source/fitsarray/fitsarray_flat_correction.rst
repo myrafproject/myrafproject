@@ -7,7 +7,7 @@ Performs flat correction on the FITS data.
 
 ------------
 
-.. method:: FitsArray.flat_correction(self, master_flat: Fits, output: Optional[str] = None, force: bool = False) -> Self
+.. method:: FitsArray.flat_correction(self, master_flat: Fits, output: Optional[str] = None, force: bool = False, min_value: Optional[float] = None) -> Self
 
     Performs flat correction on the FITS data.
 
@@ -21,6 +21,9 @@ Performs flat correction on the FITS data.
 
         ``force`` : ``bool``, default=False
             If True, forces the correction even if it results in overcorrection.
+
+        ``min_value`` : ``float``, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat is 0 or below are left as they are. In both cases a warning tells how many pixels there are.
 
     **Returns**
 
