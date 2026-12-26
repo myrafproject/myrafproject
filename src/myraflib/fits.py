@@ -566,7 +566,7 @@ class Fits(Data):
             Values to be added.
             Would be ignored if delete is True.
         comments: Optional[ste, List[str]], optional
-            Comments to be added.
+            Comments to be added. A keyword keeps its comment if none is given.
             Would be ignored if delete is True.
         delete: bool, optional
             Deletes the key from header if True.
@@ -610,7 +610,8 @@ class Fits(Data):
                         hdu[0].header[key] = hdu[0].header[value]
                     else:
                         hdu[0].header[key] = value
-                    hdu[0].header.comments[key] = comment
+                    if comment is not None:
+                        hdu[0].header.comments[key] = comment
 
                 hdu.flush()
 
