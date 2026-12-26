@@ -5,6 +5,7 @@ from pathlib import Path, PurePath
 from typing import Optional, Union, List, Tuple, Any, Iterator, Type
 
 import numpy as np
+from scipy.stats import chi2
 
 from .error import NumberOfElementError
 from .models import NUMERICS
@@ -16,6 +17,44 @@ def without_warnings(category: Type[Warning]) -> Iterator[None]:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category)
         yield
+
+
+def outliers(data: Any, limit: float = 3) -> Any:
+    """
+    Find the values that are far from those of the other images at the same pixel.
+
+    The mean and the standard deviation can't tell them: with n values none is further from the mean than
+    (n - 1) / sqrt(n) deviations, which is below 3 up to 10 images, because an outlier is a part of both.
+    So the distance is to the median, and the scatter comes from the median of the distances.
+
+    A few values can be close together by chance, and whole numbers are often equal. Therefore the scatter
+    of a pixel is not taken to be below the one that is typical for the image.
+
+    Parameters
+    ----------
+    data : Any
+        the images, one after the other along the first axis
+    limit : float, default=3
+        how many sigma a value may be away
+
+    Returns
+    -------
+    Any
+        an array as `data`, `True` for outliers. Values that are `nan` are none
+    """
+    number = len(data)
+    if number < 3:
+        return np.zeros(data.shape, bool)
+
+    has_nan = np.isnan(data).any()
+    median, std = (np.nanmedian, np.nanstd) if has_nan else (np.median, np.std)
+    with without_warnings(RuntimeWarning):
+        # A pixel without any value has no median, and no outlier either
+        distance = np.abs(data - median(data, axis=0))
+        scatter = 1.4826 * median(distance, axis=0)
+        # The median of the standard deviations of a few values is below sigma, by a factor that is known
+        typical = np.nanmedian(std(data, axis=0, ddof=1)) / np.sqrt(chi2.median(number - 1) / (number - 1))
+        return distance > limit * np.fmax(scatter, typical)
 
 
 class Fixer:
