@@ -1,7 +1,9 @@
 import argparse
 import math
+import re
 from json import dumps
 from pathlib import Path
+from typing import Union
 
 from astropy.coordinates import SkyCoord
 
@@ -14,7 +16,24 @@ def imhead(files):
     print(headers.to_json(orient='index', indent=4))
 
 
-def imhedit(files, keys, values, comments, delete, value_is_key):
+def card_value(text: str) -> Union[bool, int, float, str]:
+    """The value that is meant by what was typed: T and F are logical values, as in a header."""
+    if text in ("T", "F"):
+        return text == "T"
+
+    if re.fullmatch(r"[+-]?\d+", text):
+        return int(text)
+
+    if re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", text) and math.isfinite(float(text)):
+        return float(text)
+
+    return text
+
+
+def imhedit(files, keys, values, comments, delete, value_is_key, text=False):
+    if values is not None and not value_is_key and not text:
+        values = card_value(values)
+
     fits_array = FitsArray.from_pattern(files, verbose=True)
     fits_array.hedit(keys=keys, values=values, comments=comments, delete=delete, value_is_key=value_is_key)
 
@@ -167,8 +186,11 @@ def main():
     hedit = subparsers.add_parser('hedit', help='Header Edit')
     hedit.add_argument('file', type=str, help='A file path or pattern (e.g., "*.fits")')
     hedit.add_argument('key', type=str, help='Key for the header card')
-    hedit.add_argument('--value', type=str, help='Value for the header card', default=None)
-    hedit.add_argument('--comment', type=str, help='Value for the header card', default=None)
+    hedit.add_argument('--value', type=str, default=None,
+                       help='Value for the header card. Numbers are written as numbers, and T and F as logical values')
+    hedit.add_argument('--text', action='store_true', help='Write the value as text, also if it is a number',
+                       default=False)
+    hedit.add_argument('--comment', type=str, help='Comment for the header card', default=None)
     hedit.add_argument('--delete', action='store_true', help='Delete the header card', default=False)
     hedit.add_argument('--value-is-key', action='store_true', help='Copy value form the card',
                        default=False)
@@ -293,7 +315,7 @@ def main():
         imhead(args.file)
 
     elif args.command == "hedit":
-        imhedit(args.file, args.key, args.value, args.comment, args.delete, args.value_is_key)
+        imhedit(args.file, args.key, args.value, args.comment, args.delete, args.value_is_key, args.text)
 
     elif args.command == "arith":
         imarith(args.file, args.operator, args.other, args.output)

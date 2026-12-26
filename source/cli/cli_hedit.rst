@@ -11,7 +11,7 @@ Edits headers of the given FITS files.
 
     **usage**
 
-        im hedit [-h] [--value VALUE] [--comment COMMENT] [--delete] [--value-is-key] file key
+        im hedit [-h] [--value VALUE] [--text] [--comment COMMENT] [--delete] [--value-is-key] file key
 
     **positional arguments**
 
@@ -24,9 +24,11 @@ Edits headers of the given FITS files.
 
         ``-h``, ``--help``  show this help message and exit
 
-        ``--value`` VALUE      Value for the header card
+        ``--value`` VALUE      Value for the header card. Numbers are written as numbers, and T and F as logical values
 
-        ``--comment`` COMMENT  Value for the header card
+        ``--text``             Write the value as text, also if it is a number
+
+        ``--comment`` COMMENT  Comment for the header card
 
         ``--delete``           Delete the header card
 
@@ -43,3 +45,5 @@ ________
 .. code-block:: bash
 
     im hedit /PATH/TO/FILES*.fits MYRAF --value "test" --comment "test comment"
+    im hedit /PATH/TO/FILES*.fits EXPTIME --value 30
+    im hedit /PATH/TO/FILES*.fits NIGHT --value 20240501 --text
