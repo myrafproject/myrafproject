@@ -70,3 +70,11 @@ def test_hedit_copies_and_deletes(im, files):
     assert image(files / "in/a.fits").pure_header()["MYKEY"] == 31
     im("hedit", files / "in/a.fits", "MYKEY", "--delete")
     assert "MYKEY" not in image(files / "in/a.fits").pure_header()
+
+
+@pytest.mark.parametrize("arguments, radians", [(["0.5"], 0.5), (["-0.5"], -0.5), (["30.5", "--degrees"], math.radians(30.5))])
+def test_rotate(im, files, arguments, radians):
+    angle, *options = arguments
+    im("rotate", files / "in/*.fits", angle, files / "out", *options)
+    for name in ("a.fits", "b.fits"):
+        np.testing.assert_allclose(image(files / "out" / name).data(), image(files / "in" / name).rotate(radians).data())

@@ -225,7 +225,7 @@ def main():
 
     rotate = subparsers.add_parser('rotate', help='Image Rotate')
     rotate.add_argument('file', type=str, help='A file path or pattern (e.g., "*.fits")')
-    rotate.add_argument('angle', type=int, help='Angle')
+    rotate.add_argument('angle', type=float, help='Angle, in radians unless --degrees is given')
     rotate.add_argument('output', type=str, help='Output directory')
     rotate.add_argument('--degrees', action='store_true', help='Angle is in Degrees', default=False)
 
@@ -333,7 +333,7 @@ def main():
         imcrop(args.file, args.x, args.y, args.w, args.h, args.output)
 
     elif args.command == "rotate":
-        imrotate(args.file, args.angle, args.degree, args.output)
+        imrotate(args.file, args.angle, args.degrees, args.output)
 
     elif args.command == "shift":
         imshift(args.file, args.x, args.y, args.output)
