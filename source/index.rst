@@ -7,7 +7,7 @@
 MYRaf documentation
 ===================
 
-The MYRaf WAS a practicable astronomical image reduction and photometry software and interfaces for IRAF. Nowadays MYRaf uses Astropy and other python’s libraries to achieve its purpose. For this, MYRaf uses Astropy, Astroquery, and many other python packages with a Qt framework. Also, MYRaf is free software and distributed with a GPLv3 license.
+``MYRaf`` is software for the reduction and photometry of astronomical images. It has a window, commands for the terminal, and a Python library. MYRaf was an interface for IRAF once. MYRaf 3 needs neither IRAF nor PyRAF: it uses Astropy, Astroquery, and many other Python packages, and Qt for the window. MYRaf is free software and distributed with a GPLv3 license.
 
 Installation
 ------------

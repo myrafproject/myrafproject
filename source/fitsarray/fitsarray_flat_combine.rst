@@ -17,10 +17,10 @@ Combines ``FitsArray`` to a ``Fits`` optimized for flat combining.
             Method of combination. Either "average", "mean", or "median".
 
         ``clipping`` : ``str``, optional
-            Clipping method (same as rejection in IRAF). Either "sigmaclip" or "minmax".
+            Clipping method (same as rejection in IRAF). Either "sigma" or "minmax". ``sigma`` leaves out values that are more than 3 sigma from the median. ``minmax`` leaves out the lowest and the highest value of each pixel. Both need at least 3 images.
 
         ``weights`` : ``Union[List[str], List[Union[float, int]]]``, optional
-            Weights to be applied before combining. If None, [1, ...] will be used.
+            Weights to be applied before combining. If None, [1, ...] will be used. The median does not use them, which gives a warning.
 
         ``output`` : ``str``, optional
             New path to save the files.

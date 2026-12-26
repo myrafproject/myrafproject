@@ -17,23 +17,22 @@ from astropy.io.fits.header import Header
 from astropy.nddata import CCDData, block_reduce
 from astropy.stats import sigma_clipped_stats
 from astropy.visualization import ZScaleInterval
-from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
+from astropy.wcs import FITSFixedWarning
 from astroquery.astrometry_net import AstrometryNet
 from astroquery.simbad import Simbad
 from ccdproc import cosmicray_lacosmic, subtract_bias, subtract_dark, flat_correct
 from matplotlib import pyplot as plt
 from mpl_point_clicker import clicker
-from photutils.aperture import CircularAperture, aperture_photometry
 from photutils.detection import DAOStarFinder
-from photutils.utils import calc_total_error
 from scipy import ndimage
-from sep import extract as sep_extract, Background, sum_circle
+from sep import extract as sep_extract, Background
 from typing_extensions import Self
 
-from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
+from .error import NothingToDo, AlignError, OverCorrection, CardNotFound, Unsolvable
+from .headers import name_of, of_image, read_wcs, replace_wcs, to_save, transform_wcs, without_wcs
 from .models import Data, NUMERICS
-from .utils import Fixer, Check
+from .photometry import measure, measure_sky, ring_of
+from .utils import Fixer, Check, without_warnings
 
 __all__ = ["Fits"]
 
@@ -138,7 +137,7 @@ class Fits(Data):
         .. math::
             mag = -2.5 * log(f) + 2.5 * log(t_e)
 
-            m_{err} = 1.0857 \times \frac{f}{f_e}
+            m_{err} = 1.0857 \times \frac{f_e}{f}
 
         Where :math:`f` is flux, :math:`t_e` is exposure time, and :math:`f_e` is flux error.
 
@@ -154,28 +153,19 @@ class Fits(Data):
         Returns
         -------
         Tuple[Union[int, float], Union[int, float]]
-            calculated magnitude and magnitude error.
-
-        Raises
-        ------
-        ZeroDivisionError
-            when the `flux` is `0`
+            calculated magnitude and magnitude error. Both are `nan` when there is no light, which is a
+            `flux` of `0` or below.
         """
         self.logger.info("Calculating Flux to Magnitude")
+
+        if not flux > 0:
+            return np.nan, np.nan
 
         mag = -2.5 * np.log10(flux)
         if exptime != 0:
             mag += 2.5 * np.log10(exptime)
 
-        if flux_error <= 0:
-            mag_err = 0.0
-        else:
-            mag_err = 1.0857 * flux_error / flux
-
-        if np.isinf(mag_err):
-            mag_err = 0
-
-        return mag + self.ZMag, mag_err
+        return mag + self.ZMag, 1.0857 * flux_error / flux
 
     @classmethod
     def from_image(cls, path: str) -> Self:
@@ -196,13 +186,22 @@ class Fits(Data):
         ------
         FileNotFoundError
             when the file does not exist
+        ValueError
+            when the file is not an image
         """
         if not Path(path).exists():
             raise FileNotFoundError(f"File {path} does not exist")
 
-        image = cv2.imread(path)
-        gray_frame = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        return cls.from_data_header(gray_frame)
+        # OpenCV cannot open every path on Windows, but it can read the bytes.
+        # Without the flags it would reduce the image to 8 bits.
+        content = np.fromfile(path, dtype=np.uint8)
+        image = cv2.imdecode(content, cv2.IMREAD_ANYDEPTH | cv2.IMREAD_ANYCOLOR) if content.size else None
+        if image is None:
+            raise ValueError(f"{path} is not an image that can be read")
+
+        if image.ndim == 3:
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        return cls.from_data_header(image)
 
     @classmethod
     def from_path(cls, path: str) -> Self:
@@ -262,6 +261,9 @@ class Fits(Data):
             data_type = Fixer.smallest_data_type(data)
             data = data.astype(data_type)
 
+        if header is not None:
+            header = to_save(header)
+
         fts.writeto(new_output, data, header=header, output_verify="silentfix")
         fits = cls.from_path(new_output)
 
@@ -301,6 +303,21 @@ class Fits(Data):
         self.logger.info("Resetting ZMag to 25")
         self.ZMag = 25
 
+    @staticmethod
+    def __image_index(hdus: fts.HDUList) -> int:
+        """Where the image of the file is: in the first HDU that has one."""
+        for index, hdu in enumerate(hdus):
+            if hdu.is_image and hdu.shape:
+                return index
+        return 0
+
+    def __image_header(self) -> Header:
+        with fts.open(abs(self)) as hdus:
+            index = self.__image_index(hdus)
+            if index == 0:
+                return hdus[0].header
+            return of_image(hdus[0].header, hdus[index].header)
+
     def header(self) -> pd.DataFrame:
         """
         Returns headers of the fits file
@@ -312,7 +329,7 @@ class Fits(Data):
         """
         self.logger.info("Getting header")
 
-        header = fts.getheader(abs(self))
+        header = self.__image_header()
 
         return pd.DataFrame(
             {i: header[i] for i in header if isinstance(header[i], (bool, int, float, str))}, index=[0]).assign(
@@ -335,12 +352,14 @@ class Fits(Data):
         """
         self.logger.info("Getting data")
 
-        data = fts.getdata(abs(self))
-        if not isinstance(data, np.ndarray):
-            self.logger.error("Unknown Fits type")
-            raise ValueError("Unknown Fits type.  Maybe its a fits table and not an image.")
+        # A file that is mapped to memory can't be deleted on Windows
+        with fts.open(abs(self), memmap=False) as hdus:
+            image = hdus[self.__image_index(hdus)]
+            if not image.is_image or image.data is None:
+                self.logger.error("Unknown Fits type")
+                raise ValueError("Unknown Fits type.  Maybe its a fits table and not an image.")
 
-        return data.astype(float)
+            return image.data.astype(float)
 
     def value(self, x: int, y: int) -> float:
         """
@@ -362,7 +381,11 @@ class Fits(Data):
         IndexError
             when the x, y coordinate is out of boundaries
         """
-        return float(self.data()[x][y])
+        data = self.data()
+        if not (0 <= x < data.shape[1] and 0 <= y < data.shape[0]):
+            raise IndexError(f"({x}, {y}) is out of the image, which is {data.shape[1]} x {data.shape[0]} pixels")
+
+        return float(data[y, x])
 
     def pure_header(self) -> Header:
         """
@@ -375,7 +398,7 @@ class Fits(Data):
         """
         self.logger.info("Getting header (as an astropy header object)")
 
-        return fts.getheader(abs(self))
+        return self.__image_header()
 
     def ccd(self) -> CCDData:
         """
@@ -388,7 +411,20 @@ class Fits(Data):
         """
         self.logger.info("Getting CCDData")
 
-        return CCDData.read(self.file, unit="adu")
+        with fts.open(abs(self)) as hdus:
+            index = self.__image_index(hdus)
+
+        with without_warnings(FITSFixedWarning):
+            ccd = CCDData.read(self.file, unit="adu", hdu=index)
+        if index > 0:
+            ccd.header.extend(without_wcs(self.__image_header()), unique=True)
+        return ccd
+
+    def __float_ccd(self) -> CCDData:
+        """The data to calculate with. Types without a sign wrap around where a difference is below 0."""
+        ccd = self.ccd()
+        ccd.data = ccd.data.astype(float)
+        return ccd
 
     def imstat(self) -> pd.DataFrame:
         """
@@ -484,7 +520,7 @@ class Fits(Data):
             Default: True. see [1]
         cleantype: str, default='meanmask'
             Set which clean algorithm is used:
-            1) "median": An unmasked 5x5 median filter.
+            1) "median": The same as "medmask".
             2) "medmask": A masked 5x5 median filter.
             3) "meanmask": A masked 5x5 mean filter.
             4) "idw": A masked 5x5 inverse distance weighted interpolation.
@@ -533,11 +569,16 @@ class Fits(Data):
         """
         self.logger.info("Cleaning the data")
 
+        # The "median" of astroscrappy up to 1.3.0 reads memory that was never filled, and writes values near 0
+        cleantype = cleantype.lower()
+        if cleantype == "median":
+            cleantype = "medmask"
+
         cleaned_data, _ = cosmicray_lacosmic(
             self.data(), sigclip=sigclip,
             sigfrac=sigfrac, objlim=objlim,
             gain=gain, readnoise=readnoise, satlevel=satlevel,
-            niter=niter, sepmed=sepmed, cleantype=cleantype.lower(), fsmode=fsmode.lower(),
+            niter=niter, sepmed=sepmed, cleantype=cleantype, fsmode=fsmode.lower(),
             psfmodel=psfmodel.lower(), psffwhm=psffwhm, psfsize=psfsize, psfk=psfk,
             psfbeta=psfbeta, gain_apply=gain_apply
         )
@@ -559,7 +600,7 @@ class Fits(Data):
             Values to be added.
             Would be ignored if delete is True.
         comments: Optional[ste, List[str]], optional
-            Comments to be added.
+            Comments to be added. A keyword keeps its comment if none is given.
             Would be ignored if delete is True.
         delete: bool, optional
             Deletes the key from header if True.
@@ -577,14 +618,15 @@ class Fits(Data):
             if isinstance(keys, str):
                 keys = [keys]
 
-            with fts.open(abs(self), "update") as hdu:
+            with fts.open(abs(self), "update") as hdus:
+                # An image in an extension has the keywords of the primary HDU, too
+                headers = [hdus[index].header for index in {0, self.__image_index(hdus)}]
                 for key in keys:
-                    if key in hdu[0].header:
-                        del hdu[0].header[key]
-                    else:
+                    if not any(key in header for header in headers):
                         self.logger.info("Key does not exist")
 
-                hdu.flush()
+                    for header in headers:
+                        header.remove(key, ignore_missing=True)
 
         else:
             if values is None:
@@ -597,15 +639,16 @@ class Fits(Data):
                 self.logger.error("List of keys and values must be equal in length")
                 raise ValueError("List of keys and values must be equal in length")
 
-            with fts.open(abs(self), "update") as hdu:
+            with fts.open(abs(self), "update") as hdus:
+                primary, image = hdus[0].header, hdus[self.__image_index(hdus)].header
                 for key, value, comment in zip(keys_to_use, values_to_use, comments_to_use):
                     if value_is_key:
-                        hdu[0].header[key] = hdu[0].header[value]
-                    else:
-                        hdu[0].header[key] = value
-                    hdu[0].header.comments[key] = comment
+                        value = image[value] if value in image else primary[value]
 
-                hdu.flush()
+                    header = primary if key in primary and key not in image else image
+                    header[key] = value
+                    if comment is not None:
+                        header.comments[key] = comment
 
         return self
 
@@ -631,6 +674,10 @@ class Fits(Data):
             when the file does exist and `override` is `False`
         """
         self.logger.info("Saving the fits to as")
+
+        # Replacing would delete the image before it is copied
+        if output is not None and override and Path(output).exists() and Path(output).samefile(self.file):
+            return self.__class__.from_path(output)
 
         new_output = Fixer.output(output=output, override=override)
         shutil.copy(self.file, new_output)
@@ -927,7 +974,7 @@ class Fits(Data):
 
     def align(self, reference: Self, output: Optional[str] = None,
               max_control_points: int = 50, min_area: int = 5,
-              override: bool = False) -> Self:
+              override: bool = False, detection_sigma: float = 5) -> Self:
         """
         Aligns the fits file with the given reference
 
@@ -946,6 +993,8 @@ class Fits(Data):
             Minimum number of connected pixels to be considered a source. [1]
         override: bool, default=False
             If True will overwrite the new_path if a file is already exists.
+        detection_sigma: float, default=5
+            How many times the noise of the sky a source must be above it. [1]
 
         Returns
         -------
@@ -961,39 +1010,22 @@ class Fits(Data):
         try:
             data = self.data()
             reference_data = reference.data()
-            w = WCS(self.pure_header())
 
-            t, (source_list, target_list) = astroalign.find_transform(
+            t, _ = astroalign.find_transform(
                 source=data,
                 target=reference_data,
                 max_control_points=max_control_points,
                 min_area=min_area,
+                detection_sigma=detection_sigma,
             )
 
             registered_image, _ = astroalign.apply_transform(
                 t, data, reference_data, 0, False
             )
 
-            try:
-
-                xs = source_list[:, 0]
-                ys = source_list[:, 1]
-
-                new_xs = target_list[:, 0]
-                new_ys = target_list[:, 1]
-
-                skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-                w = fit_wcs_from_points([new_xs, new_ys], skys)
-            except Unsolvable:
-                self.logger.info("No WCS found in header")
-            except AttributeError as e:
-                self.logger.info(e)
-
-            temp_header = Header()
-            # temp_header.extend(self.pure_header(), unique=True, update=True)
-            temp_header.extend(w.to_header(), unique=True, update=True)
+            header = transform_wcs(self.pure_header(), t.params[:2, :2], t.params[:2, 2])
             return self.__class__.from_data_header(
-                registered_image, header=temp_header,
+                registered_image, header=header,
                 output=output, override=override
             )
         except Exception as e:
@@ -1089,17 +1121,79 @@ class Fits(Data):
         Raises
         ------
         Unsolvable
-            when the data is unsolvable or timeout
+            when the data is unsolvable or timeout. The message has the reason, such as a wrong API key
+            or a lost connection
         """
+        self.logger.info("Solving field")
+
         try:
-            self.logger.info("Solving field")
             ast = AstrometryNet()
             ast.api_key = api_key
-            wcs_header = ast.solve_from_image(abs(self), force_image_upload=force_image_upload)
-            return self.__class__.from_data_header(self.data(), header=wcs_header, output=output, override=override)
+            wcs_header = ast.solve_from_image(
+                abs(self), force_image_upload=force_image_upload, solve_timeout=solve_timeout
+            )
+        except TimeoutError as error:
+            self.logger.error(error)
+            raise Unsolvable(f"Cannot solve: astrometry.net gave no answer in {solve_timeout} seconds") from error
         except Exception as error:
             self.logger.error(error)
-            raise Unsolvable("Cannot solve")
+            raise Unsolvable(f"Cannot solve: {error}") from error
+
+        if not wcs_header:
+            self.logger.error("astrometry.net found no solution")
+            raise Unsolvable("Cannot solve: astrometry.net found no solution for the image")
+
+        header = replace_wcs(self.pure_header(), wcs_header)
+        return self.__class__.from_data_header(self.data(), header=header, output=output, override=override)
+
+    def solve_from(self, solved: Self, output: Optional[str] = None,
+                   max_control_points: int = 50, min_area: int = 5,
+                   override: bool = False) -> Self:
+        """
+        Solves the field with a solved image of the same field.
+
+        The stars of the two images are matched, and the WCS of `solved` is moved to where
+        they are on this image.
+
+        Parameters
+        ----------
+        solved: Fits
+            An image with a WCS.
+        output: str, optional
+            New path to save the file.
+        max_control_points: int, default=50
+            The maximum number of control point-sources to find the transformation.
+        min_area: int, default=5
+            Minimum number of connected pixels to be considered a source.
+        override: bool, default=False
+            If True will overwrite the new_path if a file is already exists.
+
+        Returns
+        -------
+        Fits
+            `Fits` object of field solved image.
+
+        Raises
+        ------
+        Unsolvable
+            when `solved` has no WCS, or not the same stars
+        """
+        self.logger.info("Solving field with another image")
+
+        solution = solved.pure_header()
+        if not read_wcs(solution).has_celestial:
+            raise Unsolvable(f"{solved.file.name} has no WCS")
+
+        try:
+            t, _ = astroalign.find_transform(
+                source=solved.data(), target=self.data(), max_control_points=max_control_points, min_area=min_area
+            )
+        except Exception as error:
+            self.logger.error(error)
+            raise Unsolvable(f"The stars of {self.file.name} are not found on {solved.file.name}") from error
+
+        header = replace_wcs(self.pure_header(), transform_wcs(solution, t.params[:2, :2], t.params[:2, 2]))
+        return self.__class__.from_data_header(self.data(), header=header, output=output, override=override)
 
     def zero_correction(self, master_zero: Self, output: Optional[str] = None,
                         override: bool = False, force: bool = False) -> Self:
@@ -1131,9 +1225,9 @@ class Fits(Data):
         self.logger.info("Making zero correction on the image")
 
         if "MY-ZERO" not in self.header() or force:
-            zero_corrected = subtract_bias(self.ccd(), master_zero.ccd())
+            zero_corrected = subtract_bias(self.__float_ccd(), master_zero.__float_ccd())
             header = self.pure_header()
-            header["MY-ZERO"] = master_zero.file.name
+            header["MY-ZERO"] = name_of(master_zero.file)
 
             return self.__class__.from_data_header(
                 zero_corrected.data, header=header,
@@ -1192,11 +1286,11 @@ class Fits(Data):
                 }
 
             dark_corrected = subtract_dark(
-                self.ccd(), master_dark.ccd(),
+                self.__float_ccd(), master_dark.__float_ccd(),
                 **options, scale=True
             )
             header = self.pure_header()
-            header["MY-DARK"] = master_dark.file.name
+            header["MY-DARK"] = name_of(master_dark.file)
 
             return self.__class__.from_data_header(
                 dark_corrected.data, header=header,
@@ -1206,8 +1300,33 @@ class Fits(Data):
         self.logger.error("This Data is already dark corrected")
         raise OverCorrection("This Data is already dark corrected")
 
+    def __flat(self, master_flat: Self, min_value: Optional[float]) -> CCDData:
+        """The flat without values that the data can't be divided by."""
+        flat = master_flat.__float_ccd()
+
+        if min_value is None:
+            bad = ~(flat.data > 0)
+            if bad.all():
+                self.logger.error("The flat has no light")
+                raise ValueError("No pixel of the flat is above 0")
+            # As ccdproc does with masked pixels: the mean of the others is a division by 1
+            value, what = flat.data[~bad].mean(), "are 0 or below. The data stays as it is there"
+        else:
+            if not min_value > 0:
+                self.logger.error("min_value must be above 0")
+                raise ValueError(f"min_value must be above 0, it is {min_value}")
+            bad = ~(flat.data >= min_value)
+            value, what = min_value, f"are below {min_value}, which is used for them"
+
+        if bad.any():
+            self.logger.warning(f"{np.count_nonzero(bad)} pixels of the flat {name_of(master_flat.file)} {what}")
+            flat.data = np.where(bad, value, flat.data)
+
+        return flat
+
     def flat_correction(self, master_flat: Self, output: Optional[str] = None,
-                        override: bool = False, force: bool = False) -> Self:
+                        override: bool = False, force: bool = False,
+                        min_value: Optional[float] = None) -> Self:
         """
         Does flat correction of the data
 
@@ -1221,6 +1340,9 @@ class Fits(Data):
             If True will overwrite the output if a file is already exists.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1236,9 +1358,9 @@ class Fits(Data):
         self.logger.info("Making flat correction on the image")
 
         if "MY-FLAT" not in self.header() or force:
-            flat_corrected = flat_correct(self.ccd(), master_flat.ccd())
+            flat_corrected = flat_correct(self.__float_ccd(), self.__flat(master_flat, min_value))
             header = self.pure_header()
-            header["MY-FLAT"] = master_flat.file.name
+            header["MY-FLAT"] = name_of(master_flat.file)
 
             return self.__class__.from_data_header(
                 flat_corrected.data, header=header,
@@ -1250,7 +1372,8 @@ class Fits(Data):
 
     def ccdproc(self, master_zero: Optional[Self] = None, master_dark: Optional[Self] = None,
                 master_flat: Optional[Self] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                override: bool = False, force: bool = False) -> Self:
+                override: bool = False, force: bool = False,
+                min_value: Optional[float] = None) -> Self:
         """
         Does ccdproc correction of the data. can be zero, dark, or flat in any combination
 
@@ -1270,6 +1393,9 @@ class Fits(Data):
             If True will overwrite the output if a file is already exists.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1281,12 +1407,12 @@ class Fits(Data):
         if all(each is None for each in [master_zero, master_dark, master_flat]):
             raise NothingToDo("None of master Zero, Dark, or Flat is not provided")
 
-        corrected = self.ccd()
+        corrected = self.__float_ccd()
         header = self.pure_header()
         if master_zero:
             if "MY-ZERO" not in self.header() or force:
-                corrected = subtract_bias(corrected, master_zero.ccd())
-                header["MY-ZERO"] = master_zero.file.name
+                corrected = subtract_bias(corrected, master_zero.__float_ccd())
+                header["MY-ZERO"] = name_of(master_zero.file)
 
         if master_dark:
             if "MY-DARK" not in self.header() or force:
@@ -1306,15 +1432,15 @@ class Fits(Data):
                             self.header()[exposure].values[0]) * units.s
                     }
                 corrected = subtract_dark(
-                    corrected, master_dark.ccd(),
+                    corrected, master_dark.__float_ccd(),
                     **options, scale=True
                 )
-                header["MY-DARK"] = master_dark.file.name
+                header["MY-DARK"] = name_of(master_dark.file)
 
         if master_flat:
             if "MY-FLAT" not in self.header() or force:
-                corrected = flat_correct(corrected, master_flat.ccd())
-                header["MY-FLAT"] = master_flat.file.name
+                corrected = flat_correct(corrected, self.__flat(master_flat, min_value))
+                header["MY-FLAT"] = name_of(master_flat.file)
 
         return self.__class__.from_data_header(
             corrected.data, header=header,
@@ -1391,7 +1517,7 @@ class Fits(Data):
         Returns
         -------
         pd.DataFrame
-            List of sources found on the image.
+            List of sources found on the image. It is empty when there is none.
         """
         self.logger.info("Extracting sources (sep_extract) from images")
 
@@ -1400,21 +1526,81 @@ class Fits(Data):
         sources = sep_extract(self.data() - bkg.back(), thresh,
                               minarea=min_area)
         sources.sort(order="flux")
-        if len(sources) < 0:
-            self.logger.error("No source was found")
-            raise NumberOfElementError("No source was found")
+        if len(sources) == 0:
+            self.logger.warning("No source was found")
 
         return pd.DataFrame(
             sources,
         ).rename(columns={"x": "xcentroid", "y": "ycentroid"})
 
+    def __photometry(self, packages: List[str], xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
+                     headers: Optional[Union[str, list[str]]],
+                     exposure: Optional[Union[str, float, int]],
+                     annulus: Optional[Tuple[Union[float, int], Union[float, int]]],
+                     gain: Union[str, float, int]) -> pd.DataFrame:
+        """The photometry of `packages`, one after the other. The sky and the coordinates are the same for all."""
+        the_header = self.header()
+
+        def number(value: Union[str, float, int]) -> float:
+            return float(the_header[value].iloc[0] if isinstance(value, str) else value)
+
+        exposure_to_use = 0.0 if exposure is None else number(exposure)
+        gain_to_use = number(gain)
+        if not gain_to_use > 0:
+            self.logger.error("The gain must be above 0")
+            raise ValueError(f"The gain must be above 0, it is {gain_to_use}")
+
+        new_xs, new_ys = Fixer.coordinate(xs, ys)
+        new_rs = list(Fixer.aperture(rs))
+        keys = list(Fixer.header(headers))
+        cards = [the_header[key].iloc[0] if key in the_header else None for key in keys]
+
+        data = self.data()
+        sky = measure_sky(data, new_xs, new_ys, ring_of(annulus, new_rs))
+
+        try:
+            places = [(each.ra.degree, each.dec.degree) for each in self.pixels_to_skys(new_xs, new_ys)["sky"]]
+        except Exception as e:
+            self.logger.info(f"Could not get ra, dec. {e}")
+            places = [(None, None)] * len(new_xs)
+
+        tables = []
+        for package in packages:
+            table = []
+            for new_r in new_rs:
+                fluxes, errors, flags = measure(package, data, new_xs, new_ys, new_r, sky, gain_to_use)
+                for x, y, (ra, dec), flux, error, flag, level, scatter in zip(
+                        new_xs, new_ys, places, fluxes, errors, flags, sky[0], sky[1]):
+                    snr = flux / error if error > 0 else np.nan
+                    mag, mag_err = self.flux_to_mag(flux, error, exposure_to_use)
+                    table.append([
+                        abs(self), package, x, y, ra, dec, new_r, flux, error, flag, snr, mag, mag_err,
+                        level, scatter, *cards
+                    ])
+            tables.append(pd.DataFrame(
+                table,
+                columns=[
+                    "image", "package", "xcentroid", "ycentroid", "ra", "dec", "aperture",
+                    "flux", "flux_error", "flag", "snr", "mag", "merr", "sky", "sky_rms", *keys
+                ]
+            ).set_index("image"))
+
+        # pandas will treat columns without any value in another way, which makes no difference here
+        with without_warnings(FutureWarning):
+            return pd.concat(tables)
+
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using sep
 
+        The sky is subtracted. `flux_error` has the noise of the star and of the sky, and `snr` is the
+        flux divided by it. `sky` and `sky_rms` are the level and the scatter of a pixel of the sky.
+
         Parameters
         ----------
         xs: Union[float, int, List[Union[float, int]]]
@@ -1427,6 +1613,12 @@ class Fits(Data):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1437,83 +1629,25 @@ class Fits(Data):
         ------
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
+        ValueError
+            when `annulus` is not a ring, or `gain` is not above 0
         """
         self.logger.info("Doing photometry (sep) on the image")
 
-        table = []
-
-        the_header = self.header()
-
-        if exposure is None:
-            exposure_to_use = 0.0
-        else:
-            if isinstance(exposure, (int, float)):
-                exposure_to_use = exposure
-            else:
-                exposure_to_use = float(the_header[exposure].iloc[0])
-
-        new_xs, new_ys = Fixer.coordinate(xs, ys)
-        new_rs = Fixer.aperture(rs)
-        new_headers = Fixer.header(headers)
-
-        headers_ = []
-        keys_ = []
-        for new_header in new_headers:
-            keys_.append(new_header)
-            try:
-                headers_.append(the_header[new_header].iloc[0])
-            except KeyError:
-                headers_.append(None)
-
-        data = self.data()
-        background = self.background()
-
-        clean_d = data - background.rms()
-        error = calc_total_error(
-            self.data(), background, exposure_to_use
-        )
-        for new_r in new_rs:
-            fluxes, flux_errs, flags = sum_circle(
-                data,
-                new_xs, new_ys, new_r,
-                err=error
-            )
-            for x, y, flux, flux_err, flag in zip(new_xs, new_ys, fluxes,
-                                                  flux_errs, flags):
-                try:
-                    sky = self.pixels_to_skys(x, y).iloc[0].sky
-                    ra = sky.ra.degree
-                    dec = sky.dec.degree
-                except Exception as e:
-                    self.logger.info(f"Could not get ra, dec. {e}")
-                    ra = None
-                    dec = None
-
-                value = clean_d[int(x)][int(y)]
-                snr = np.nan if value < 0 else math.sqrt(value)
-                mag, mag_err = self.flux_to_mag(flux, flux_err,
-                                                exposure_to_use)
-                table.append(
-                    [
-                        abs(self), "sep", x, y, ra, dec, new_r, flux, flux_err,
-                        flag, snr, mag, mag_err, *headers_
-                    ]
-                )
-        return pd.DataFrame(
-            table,
-            columns=[
-                "image", "package", "xcentroid", "ycentroid", "ra", "dec", "aperture",
-                "flux", "flux_error", "flag", "snr", "mag", "merr", *keys_
-            ]
-        ).set_index("image")
+        return self.__photometry(["sep"], xs, ys, rs, headers, exposure, annulus, gain)
 
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using photutils
 
+        The sky is subtracted. `flux_error` has the noise of the star and of the sky, and `snr` is the
+        flux divided by it. `sky` and `sky_rms` are the level and the scatter of a pixel of the sky.
+
         Parameters
         ----------
         xs: Union[float, int, List[Union[float, int]]]
@@ -1526,6 +1660,12 @@ class Fits(Data):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1536,98 +1676,25 @@ class Fits(Data):
         ------
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
+        ValueError
+            when `annulus` is not a ring, or `gain` is not above 0
         """
         self.logger.info("Doing photometry (photutils) on the image")
 
-        table = []
-
-        the_header = self.header()
-
-        if exposure is None:
-            exposure_to_use = 0.0
-        else:
-            if isinstance(exposure, (int, float)):
-                exposure_to_use = exposure
-            else:
-                exposure_to_use = float(the_header[exposure].iloc[0])
-
-        new_xs, new_ys = Fixer.coordinate(xs, ys)
-        new_rs = Fixer.aperture(rs)
-        new_headers = Fixer.header(headers)
-
-        headers_ = []
-        keys_ = []
-        for new_header in new_headers:
-            keys_.append(new_header)
-            try:
-                headers_.append(the_header[new_header].iloc[0])
-            except KeyError:
-                headers_.append(None)
-
-        data = self.data()
-        background = self.background()
-
-        clean_d = data - background.rms()
-
-        for new_r in new_rs:
-            apertures = CircularAperture([
-                [new_x, new_y] for new_x, new_y in zip(new_xs, new_ys)
-            ], r=new_r)
-            error = calc_total_error(
-                self.data(), self.background(), exposure_to_use
-            )
-            phot_table = aperture_photometry(data, apertures, error=error)
-
-            for phot_line in phot_table:
-                value = clean_d[
-                    int(phot_line["xcenter"])
-                ][
-                    int(phot_line["ycenter"])
-                ]
-                snr = np.nan if value < 0 else math.sqrt(value)
-                mag, mag_err = self.flux_to_mag(
-                    phot_line["aperture_sum"],
-                    phot_line["aperture_sum_err"],
-                    exposure_to_use
-                )
-
-                try:
-                    sky = self.pixels_to_skys(phot_line["xcenter"].value, phot_line["ycenter"].value).iloc[0].sky
-                    ra = sky.ra.degree
-                    dec = sky.dec.degree
-                except Exception as e:
-                    self.logger.info(f"Could not get ra, dec. {e}")
-                    ra = None
-                    dec = None
-
-                table.append(
-                    [
-                        abs(self), "phu",
-                        phot_line["xcenter"],
-                        phot_line["ycenter"],
-                        ra, dec,
-                        new_r,
-                        phot_line["aperture_sum"],
-                        phot_line["aperture_sum_err"],
-                        None, snr, mag, mag_err, *headers_
-                    ]
-                )
-
-        return pd.DataFrame(
-            table,
-            columns=[
-                "image", "package", "xcentroid", "ycentroid", "ra", "dec", "aperture",
-                "flux", "flux_error", "flag", "snr", "mag", "merr", *keys_
-            ]
-        ).set_index("image")
+        return self.__photometry(["phu"], xs, ys, rs, headers, exposure, annulus, gain)
 
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         """
         Does a photometry using both sep and photutils
 
+        The sky is subtracted. `flux_error` has the noise of the star and of the sky, and `snr` is the
+        flux divided by it. `sky` and `sky_rms` are the level and the scatter of a pixel of the sky.
+
         Parameters
         ----------
         xs: Union[float, int, List[Union[float, int]]]
@@ -1640,6 +1707,12 @@ class Fits(Data):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1650,15 +1723,12 @@ class Fits(Data):
         ------
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
+        ValueError
+            when `annulus` is not a ring, or `gain` is not above 0
         """
-        return pd.concat(
-            (self.photometry_sep(
-                xs, ys, rs, headers=headers, exposure=exposure
-            ),
-             self.photometry_phu(
-                 xs, ys, rs, headers=headers, exposure=exposure
-             ))
-        )
+        self.logger.info("Doing photometry (sep and photutils) on the image")
+
+        return self.__photometry(["sep", "phu"], xs, ys, rs, headers, exposure, annulus, gain)
 
     def shift(self, x: int, y: int, output: Optional[str] = None, override: bool = False) -> Self:
         """
@@ -1694,24 +1764,8 @@ class Fits(Data):
         elif y > 0:
             shifted_data[0:y, :] = set_value
 
-        w = WCS(self.pure_header())
-
-        try:
-            highest = min(self.data().shape)
-            xs = np.random.randint(0, highest, 20)
-            ys = np.random.randint(0, highest, 20)
-
-            skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-            w = fit_wcs_from_points([xs + x, ys + y], skys)
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.from_data_header(shifted_data, header=temp_header,
+        header = transform_wcs(self.pure_header(), offset=(x, y))
+        return self.from_data_header(shifted_data, header=header,
                                      output=output, override=override)
 
     def rotate(self, angle: Union[float, int],
@@ -1739,36 +1793,12 @@ class Fits(Data):
         angle_degree = math.degrees(angle)
         data = ndimage.rotate(self.data(), angle_degree, reshape=False, cval=set_value)
 
-        w = WCS(self.pure_header())
-        try:
-            # cd_matrix = w.wcs.cd
-            shape = self.data().shape
-            highest = min(self.data().shape)
-            xs = np.random.randint(0, highest, 20)
-            ys = np.random.randint(0, highest, 20)
-
-            skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-
-            center = np.array(shape) / 2.0
-            rotation_matrix = np.array([[np.cos(-angle), -np.sin(-angle)],
-                                        [np.sin(-angle), np.cos(-angle)]])
-            translated_coords = np.array([xs, ys]) - center[:, np.newaxis]
-            new_coords = np.dot(rotation_matrix, translated_coords) + center[:, np.newaxis]
-            new_coords = np.round(new_coords).astype(int)
-            new_coords[0] = np.clip(new_coords[0], 0, data.shape[0] - 1)
-            new_coords[1] = np.clip(new_coords[1], 0, data.shape[1] - 1)
-
-            w = fit_wcs_from_points([new_coords[0], new_coords[1]], skys)
-
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.__class__.from_data_header(data, header=temp_header, output=output, override=override)
+        # ndimage turns the image around the centre of its middle pixel
+        cos, sin = math.cos(angle), math.sin(angle)
+        matrix = np.array([[cos, sin], [-sin, cos]])
+        centre = (np.array(data.shape[::-1]) - 1) / 2
+        header = transform_wcs(self.pure_header(), matrix, centre - matrix @ centre)
+        return self.__class__.from_data_header(data, header=header, output=output, override=override)
 
     def crop(self, x: int, y: int, width: int, height: int,
              output: Optional[str] = None, override: bool = False) -> Self:
@@ -1804,22 +1834,11 @@ class Fits(Data):
 
         data = self.data()[y:y + height, x:x + width]
 
-        w = WCS(self.pure_header())
-
         if data.size == 0:
             raise IndexError("Out of boundaries")
 
-        try:
-            w = w[y:y + height, x:x + width]
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.__class__.from_data_header(data, header=temp_header, output=output, override=override)
+        header = transform_wcs(self.pure_header(), offset=(-x, -y))
+        return self.__class__.from_data_header(data, header=header, output=output, override=override)
 
     def bin(self, binning_factor: Union[int, List[int]], func: Callable[[Any], float] = np.mean,
             output: Optional[str] = None, override: bool = False) -> Self:
@@ -1829,7 +1848,7 @@ class Fits(Data):
         Parameters
         ----------
         binning_factor: Union[int, List[int]]
-            binning factor
+            binning factor; one for both axes, or [x, y]
         func: Callable[[Any], float], default `np.mean`
             the function to be used on merge
         output: str, optional
@@ -1857,33 +1876,14 @@ class Fits(Data):
                 raise ValueError("Binning Factor must be a list of 2 integers")
             binning_factor_to_use = binning_factor
         try:
-            binned_data = block_reduce(self.data(), tuple(binning_factor_to_use), func=func)
-            w = WCS(self.pure_header())
+            binned_data = block_reduce(self.data(), tuple(binning_factor_to_use)[::-1], func=func)
         except ValueError:
             raise ValueError("Big value")
 
-        try:
-            highest = min(self.data().shape)
-            xs = np.random.randint(0, highest, 20)
-            ys = np.random.randint(0, highest, 20)
-
-            skys = w.pixel_to_world(xs.tolist(), ys.tolist())
-
-            new_coords = [
-                xs // binning_factor_to_use[0],
-                ys // binning_factor_to_use[1]
-            ]
-
-            w = fit_wcs_from_points([new_coords[0], new_coords[1]], skys)
-        except Unsolvable:
-            self.logger.info("No WCS found in header")
-        except AttributeError as e:
-            self.logger.info(e)
-
-        temp_header = Header()
-        # temp_header.extend(self.pure_header(), unique=True, update=True)
-        temp_header.extend(w.to_header(), unique=True, update=True)
-        return self.__class__.from_data_header(binned_data, header=temp_header, output=output, override=override)
+        # A new pixel is at the mean of the ones it is made of
+        scale = 1 / np.array(binning_factor_to_use)
+        header = transform_wcs(self.pure_header(), np.diag(scale), (scale - 1) / 2)
+        return self.__class__.from_data_header(binned_data, header=header, output=output, override=override)
 
     def pixels_to_skys(self, xs: Union[List[Union[int, float]], int, float],
                        ys: Union[List[Union[int, float]], int, float]) -> pd.DataFrame:
@@ -1920,7 +1920,7 @@ class Fits(Data):
 
         data = []
 
-        w = WCS(self.pure_header())
+        w = read_wcs(self.pure_header())
 
         for x, y in zip(xs_to_use, ys_to_use):
             sky = w.pixel_to_world(x, y)
@@ -1960,7 +1960,7 @@ class Fits(Data):
 
         data = []
 
-        w = WCS(self.pure_header())
+        w = read_wcs(self.pure_header())
 
         for sky in skys_to_use:
             try:
@@ -1995,9 +1995,10 @@ class Fits(Data):
         header = self.pure_header()
         nx = header["NAXIS1"]
         ny = header["NAXIS2"]
-        polygon = self.pixels_to_skys([0, 0, nx, nx], [0, ny, ny, 0])
-        polygon_sstr = ", ".join(
-            [f"{round(each.ra.deg, 1)}, {round(each.dec.deg, 1)}" for each in polygon.sky.to_list()])
+        # the centre of the first pixel is 0, so its edge is at -0.5
+        left, right, bottom, top = -0.5, nx - 0.5, -0.5, ny - 0.5
+        polygon = self.pixels_to_skys([left, left, right, right], [bottom, top, top, bottom])
+        polygon_sstr = ", ".join(f"{each.ra.deg:.8f}, {each.dec.deg:.8f}" for each in polygon.sky.to_list())
 
         query = f"SELECT main_id, ra, dec FROM basic WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), POLYGON('ICRS', {polygon_sstr}))"
         results = Simbad.query_tap(query)
@@ -2010,7 +2011,7 @@ class Fits(Data):
         for each in results.to_pandas().to_numpy():
             sky = SkyCoord(each[1], each[2], unit="deg")
             x, y = self.skys_to_pixels(sky)[["xcentroid", "ycentroid"]].iloc[0].to_list()
-            if x < 0 or y < 0 or x > nx or y > ny:
+            if not (left <= x <= right and bottom <= y <= top):
                 continue
             data["name"].append(each[0])
             data["sky"].append(sky)

@@ -23,7 +23,7 @@ import statistics
 from PyQt5 import QtWidgets
 from PyQt5 import QtCore
 from PyQt5.QtGui import QIcon, QPixmap
-from PyQt5.QtCore import QEvent, Qt, QSize
+from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QTableWidgetItem
 
 import qdarktheme
@@ -32,24 +32,23 @@ from astropy.utils.exceptions import AstropyWarning
 from astropy.coordinates import EarthLocation, SkyCoord, AltAz
 from astropy.io.fits import Header
 from astropy.time import Time
-from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
 
 from dateutil.relativedelta import relativedelta
-import astroalign
 
 from ginga.AstroImage import AstroImage
 from ginga.canvas.types.basic import Circle, Rectangle, Text
 from ginga.qtw.ImageViewQt import CanvasView
 
-from myraflib import FitsArray, Fits
-from myraflib.error import Unsolvable
+import myrafgui
+from myraflib import FitsArray, Fits, __version__
+from myraflib.commands import card_value
+from myraflib.error import NumberOfElementError, Unsolvable
 from myrafgui import Ui_MainWindow, Ui_FormDisplay, Ui_FormArithmetic, Ui_FormCombine, Ui_FormCosmicCleaner, \
     Ui_FormAlign, Ui_FormShift, Ui_FormRotate, Ui_FormHedit, Ui_FormBin, Ui_FormCrop, Ui_FormHeader, Ui_FormHSelect, \
     Ui_FormStatics, Ui_FormObservatory, Ui_FormHeaderCalculator, Ui_FormAbout, Ui_FormLog, Ui_FormCCDPROC, \
     Ui_FormPhotometry, Ui_FormSettings, Ui_FormWCS
 
-from myrafgui.functions import SCHEMA, GUIFunctions, CustomQTreeWidgetItem
+from myrafgui.functions import SCHEMA, GUIFunctions
 
 DEFAULT_OBSERVATORIES = {
     "NEW": {
@@ -105,6 +104,9 @@ DEFAULT_SETTINGS = {
         "photometry": {
             "kind": 0,
             "exposure": "None",
+            "annulus": [0, 0],
+            "gain": 1.0,
+            "gain_header": "None",
             "apertures": [],
             "headers_to_extract": [],
             "sextractor": {
@@ -145,7 +147,7 @@ DEFAULT_SETTINGS = {
     }
 }
 
-LOGO = (Path(__file__).parent.parent / 'myraf.png').absolute().__str__()
+LOGO = str(Path(myrafgui.__file__).parent / 'myraf.png')
 
 warnings.filterwarnings('ignore', category=AstropyWarning)
 
@@ -162,7 +164,7 @@ def database_dir():
         settings_dir = home_dir / "MYRaf"
 
     if not settings_dir.exists():
-        settings_dir.mkdir()
+        settings_dir.mkdir(parents=True)
 
     return settings_dir
 
@@ -210,13 +212,36 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         if files:
             self.gui_functions.add_to_files(files, self.treeWidget)
 
+    def open_images(self, paths):
+        """Open the images that are there and tell the user which ones are not."""
+        try:
+            fits_array = FitsArray.from_paths(paths, on_error="skip")
+        except NumberOfElementError:
+            self.logger.warning(f"None of these files exist: {paths}")
+            self.gui_functions.toast("None of the files exist")
+            return None
+
+        self.tell_skipped(fits_array)
+        return fits_array
+
+    def tell_skipped(self, fits_array):
+        """Tell the user which images the last operation left out."""
+        if fits_array.skipped:
+            for each in fits_array.skipped:
+                self.logger.warning(str(each))
+            names = "\n".join(Path(each.file).name for each in fits_array.skipped[:10])
+            self.gui_functions.toast(f"{len(fits_array.skipped)} files are left out, see the log:\n{names}")
+
     def import_video(self):
         file = self.gui_functions.get_file(
             "Import a Video",
             file_type="Video Files (*.mp4 *.avi *.mov *.flv *.wmv *.mpeg *.mpg *.m4v)"
         )
         if file:
-            fits_array = FitsArray.from_video(file)
+            fits_array = self.gui_functions.do_one(self, "Reading the video ...", FitsArray.from_video, file)
+            if fits_array is None:
+                return
+
             files = []
             for fits in fits_array:
                 fits.is_temp = False
@@ -234,67 +259,20 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             list(files.keys())[0].setText(0, new_name)
 
     def save_as(self):
-        warn = 0
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         drct = self.gui_functions.get_directory("Save Folder")
         if not drct:
             return
 
-        directory = Path(drct)
-
-        if not directory:
-            return
-
-        progress = QtWidgets.QProgressDialog("Copying ...", "Abort", 0, len(fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.treeWidget, ["Copy"])
-
-        for iteration, fits in enumerate(fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = directory / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.save_as(file_name.__str__())
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.logger.warning(e)
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.treeWidget.takeTopLevelItem(self.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.gui_functions.make_images(
+            self, "Copying ...", "Copy", drct, fits_array,
+            lambda fits, output: fits.save_as(output, override=True)
+        )
 
     def merge(self):
         files = self.gui_functions.get_selected_files(self.treeWidget)
@@ -313,19 +291,17 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         group_name = list(files.keys())[0].text(0)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         list_of_header = list(fits_array[0].header().keys())
         item, ok = self.gui_functions.get_item("Select header(s)", "Headers", list_of_header)
         if ok:
             groups = fits_array.group_by(item)
+            self.tell_skipped(fits_array)
             for group, files in groups.items():
-                self.gui_functions.add_to_files(files.files(), self.treeWidget, f"{group_name}_{'_'.join(group)}")
+                self.gui_functions.add_to_files(files.files(), self.treeWidget, f"{group_name}_{'_'.join(map(str, group))}")
 
     def display(self):
         selected_files = self.gui_functions.get_selected_files(self.treeWidget)
@@ -343,16 +319,13 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         selected_files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(ArithmeticForm(self, fits_array))
 
-    def combine(self, combine_type=None):
+    def combine(self, combine_type="combine"):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
@@ -364,11 +337,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             if not answer:
                 return
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         combine = CombineForm(self, fits_array, combine_type)
@@ -379,11 +349,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(AlignForm(self, fits_array))
@@ -393,11 +360,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(BinForm(self, fits_array))
@@ -407,11 +371,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(CropForm(self, fits_array))
@@ -421,11 +382,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(RotateForm(self, fits_array))
@@ -435,11 +393,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in
                 list(selected_files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(ShiftForm(self, fits_array))
@@ -448,11 +403,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HeaderForm(self, fits_array))
@@ -461,11 +413,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HSelectForm(self, fits_array))
@@ -492,11 +441,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(CosmicCleanerForm(self, fits_array))
@@ -505,11 +451,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HeditForm(self, fits_array))
@@ -518,11 +461,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(CCDProcForm(self, fits_array))
@@ -531,11 +471,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(HCalcForm(self, fits_array))
@@ -544,11 +481,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(PhotometryForm(self, fits_array))
@@ -557,11 +491,8 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 
-        try:
-            fits_array = FitsArray.from_paths(fits)
-        except Exception as e:
-            self.logger.warning(str(e))
-            self.parent.gui_functions.toast(str(e))
+        fits_array = self.open_images(fits)
+        if fits_array is None:
             return
 
         self.show_window(WCSForm(self, fits_array))
@@ -785,14 +716,20 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         self.pushButtonAddToHeaderToExtract.clicked.connect(self.select_header)
         self.pushButtonRemoveFromHeaderToExtract.clicked.connect(self.take_header)
 
+        # before the connections: what is loaded would be saved again while a part of it is still missing
+        self.load_settings()
+
         self.comboBoxPhotometryMethods.currentIndexChanged.connect(self.save_settings)
         self.comboBoxExposureInHeader.currentIndexChanged.connect(self.save_settings)
+        self.doubleSpinBoxSkyInner.valueChanged.connect(self.save_settings)
+        self.doubleSpinBoxSkyOuter.valueChanged.connect(self.save_settings)
+        self.doubleSpinBoxGain.valueChanged.connect(self.save_settings)
+        self.comboBoxGainInHeader.currentIndexChanged.connect(self.save_settings)
         self.doubleSpinBoxSexSigma.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxSexMinimumArea.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxDAOFindSigma.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxDAOFindFWHM.valueChanged.connect(self.save_settings)
         self.doubleSpinBoxDAOindThreshold.valueChanged.connect(self.save_settings)
-        self.load_settings()
 
         self.pushButtonGO.clicked.connect(self.go)
 
@@ -821,7 +758,6 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
             self.labelDec.setText(dec.__str__())
 
     def go(self):
-        warn = 0
         coordinates = self.parent.gui_functions.get_from_table(self.tableWidgetCoordinates)
         if not coordinates:
             self.parent.gui_functions.error("No coordinates were given for aperture")
@@ -836,65 +772,46 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         exposure = self.comboBoxExposureInHeader.currentText()
 
-        numeric_coordinates_x = [int(float(coord[0])) for coord in coordinates]
-        numeric_coordinates_y = [int(float(coord[1])) for coord in coordinates]
+        numeric_coordinates_x = [float(coord[0]) for coord in coordinates]
+        numeric_coordinates_y = [float(coord[1]) for coord in coordinates]
         numeric_radii = [float(each) for each in radii]
         headers_to_extract = headers if headers else None
         exposure_in_header = None if exposure == "None" else exposure
+
+        gain_in_header = self.comboBoxGainInHeader.currentText()
+        gain = self.doubleSpinBoxGain.value() if gain_in_header == "None" else gain_in_header
+
+        annulus = self.doubleSpinBoxSkyInner.value(), self.doubleSpinBoxSkyOuter.value()
+        if annulus == (0, 0):
+            annulus = None
+        elif not 0 < annulus[0] < annulus[1]:
+            self.parent.gui_functions.error("The ring of the sky needs an outer radius that is larger than the inner one")
+            return
 
         save_file = self.parent.gui_functions.save_file("Save File", "Comma Seperated Value (*.csv)")
 
         if not save_file:
             return
 
-        progress = QtWidgets.QProgressDialog("Doing Photometry ...", "Abort", 0, len(self.fits_array), self)
+        zmag = self.parent.settings.settings["ZMag"]
+        method = ("photometry", "photometry_sep", "photometry_phu")[self.comboBoxPhotometryMethods.currentIndex()]
 
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
+        def measure(fits):
+            fits.ZMag = zmag
+            return getattr(fits, method)(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
+                                         headers_to_extract, exposure_in_header, annulus, gain)
 
-        photometry = []
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                method = self.comboBoxPhotometryMethods.currentIndex()
-
-                if method == 0:
-                    phot = fits.photometry(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
-                                           headers_to_extract, exposure_in_header)
-                elif method == 1:
-                    phot = fits.photometry_sep(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
-                                               headers_to_extract, exposure_in_header)
-                else:
-                    phot = fits.photometry_phu(numeric_coordinates_x, numeric_coordinates_y, numeric_radii,
-                                               headers_to_extract, exposure_in_header)
-
-                photometry.append(phot)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
+        photometry = self.parent.gui_functions.do(
+            self, "Doing photometry ...", measure, [(fits,) for fits in self.fits_array],
+            [fits.file.name for fits in self.fits_array]
+        )
 
         if len(photometry) == 0:
-            self.parent.logger.warning("Cloudn't do photometry")
-            self.parent.gui_functions.error("Cloudn't do photometry")
+            self.parent.logger.warning("Couldn't do photometry")
+            self.parent.gui_functions.error("Couldn't do photometry")
             return
 
-        stacked_photometry = pd.concat(photometry, axis=0)
-        stacked_photometry.to_csv(save_file)
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        pd.concat(photometry, axis=0).to_csv(save_file)
 
     def load_settings(self):
         settings = self.parent.settings.settings
@@ -904,6 +821,13 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         except Exception as _:
             self.parent.logger.warning("Cannot set exposure header. Setting to default.")
             self.comboBoxExposureInHeader.setCurrentText("None")
+
+        # settings that an earlier version has written do not have these
+        inner, outer = settings["operations"]["photometry"].get("annulus", [0, 0])
+        self.doubleSpinBoxSkyInner.setValue(inner)
+        self.doubleSpinBoxSkyOuter.setValue(outer)
+        self.doubleSpinBoxGain.setValue(settings["operations"]["photometry"].get("gain", 1.0))
+        self.comboBoxGainInHeader.setCurrentText(settings["operations"]["photometry"].get("gain_header", "None"))
 
         self.listWidgetApertureRadii.clear()
         self.parent.gui_functions.add_to_list(
@@ -931,6 +855,11 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         settings["operations"]["photometry"]["kind"] = self.comboBoxPhotometryMethods.currentIndex()
         settings["operations"]["photometry"]["exposure"] = self.comboBoxExposureInHeader.currentText()
+        settings["operations"]["photometry"]["annulus"] = [
+            self.doubleSpinBoxSkyInner.value(), self.doubleSpinBoxSkyOuter.value()
+        ]
+        settings["operations"]["photometry"]["gain"] = self.doubleSpinBoxGain.value()
+        settings["operations"]["photometry"]["gain_header"] = self.comboBoxGainInHeader.currentText()
         settings["operations"]["photometry"]["apertures"] = \
             self.parent.gui_functions.get_from_list(self.listWidgetApertureRadii)
         settings["operations"]["photometry"]["headers_to_extract"] = \
@@ -970,6 +899,9 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         self.comboBoxExposureInHeader.clear()
         self.parent.gui_functions.add_to_combo(self.comboBoxExposureInHeader, ["None"] + list(header_keys))
+
+        self.comboBoxGainInHeader.clear()
+        self.parent.gui_functions.add_to_combo(self.comboBoxGainInHeader, ["None"] + list(header_keys))
 
     def reset_transform(self):
         x, y, swap = self.canvas.get_transforms()
@@ -1026,47 +958,50 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         aperture = self.aperture_to_show()
         del self.canvas.canvas.objects[1:]
         coordinates = self.parent.gui_functions.get_from_table(self.tableWidgetCoordinates)
-        for x, y in coordinates:
+        for coordinate in coordinates:
             try:
-                x = int(x)
-                y = int(y)
+                x, y = map(float, coordinate)
             except Exception as e:
                 self.parent.logger.warning(e)
                 return
 
-            color = "red"
-            if current_coord:
-                for each in current_coord:
-                    if each[0] == str(x) and each[1] == str(y):
-                        color = "blue"
+            color = "blue" if coordinate in current_coord else "red"
 
             circle = Circle(x, y, aperture, color, 5)
             self.canvas.canvas.add(circle)
 
     def source_extraction(self):
-        sources = self.fits_array[0].extract(
+        sources = self.parent.gui_functions.do_one(
+            self, "Looking for stars ...", self.fits_array[0].extract,
             self.doubleSpinBoxSexSigma.value(),
             self.doubleSpinBoxSexMinimumArea.value()
         )
+        if sources is None:
+            return
+
         coordinates = sources[["xcentroid", "ycentroid"]].to_numpy().tolist()
 
         self.parent.gui_functions.add_to_table(
             self.tableWidgetCoordinates,
-            [[str(int(each)) for each in coord] for coord in coordinates]
+            [[f"{each:.3f}" for each in coord] for coord in coordinates]
         )
         self.draw_aperture()
 
     def daofind(self):
-        sources = self.fits_array[0].daofind(
+        sources = self.parent.gui_functions.do_one(
+            self, "Looking for stars ...", self.fits_array[0].daofind,
             self.doubleSpinBoxDAOFindSigma.value(),
             self.doubleSpinBoxDAOFindFWHM.value(),
-            self.doubleSpinBoxDAOFindFWHM.value()
+            self.doubleSpinBoxDAOindThreshold.value()
         )
+        if sources is None:
+            return
+
         coordinates = sources[["xcentroid", "ycentroid"]].to_numpy().tolist()
 
         self.parent.gui_functions.add_to_table(
             self.tableWidgetCoordinates,
-            [[str(int(each)) for each in coord] for coord in coordinates]
+            [[f"{each:.3f}" for each in coord] for coord in coordinates]
         )
         self.draw_aperture()
 
@@ -1085,7 +1020,7 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
                 the_x, the_y = self.canvas.get_data_xy(event.x(), event.y())
                 self.parent.gui_functions.add_to_table(
                     self.tableWidgetCoordinates,
-                    [[int(the_x).__str__(), int(the_y).__str__()]]
+                    [[f"{the_x:.3f}", f"{the_y:.3f}"]]
                 )
                 self.draw_aperture()
                 return True
@@ -1323,7 +1258,6 @@ class ArithmeticForm(QWidget, Ui_FormArithmetic):
             self.labelFile.setText(file)
 
     def go(self):
-        warn = 0
         if self.tabWidget.currentIndex() == 0:
             other = self.doubleSpinBoxValue.value()
         else:
@@ -1331,79 +1265,25 @@ class ArithmeticForm(QWidget, Ui_FormArithmetic):
             if other_file == "":
                 self.parent.gui_functions.error("No operand file was selected")
                 return
-            other = Fits.from_path(other_file)
-        operator = self.comboOperation.currentText()
+            try:
+                other = Fits.from_path(other_file)
+            except Exception as e:
+                self.parent.logger.warning(e)
+                self.parent.gui_functions.error(str(e))
+                return
+        operation = {
+            "+ Add": "add", "- Subtract": "sub", "* Multiply": "mul", "/ Divide": "div", "^ Power": "pow"
+        }.get(self.comboOperation.currentText(), "mod")
 
         save_directory = self.parent.gui_functions.get_directory("Save Directory")
 
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Adding ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Operated"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                if operator == "+ Add":
-                    new_fits = fits.add(
-                        other, output=(Path(save_directory) / file_name).absolute().__str__(), override=True
-                    )
-                elif operator == "- Subtract":
-                    new_fits = fits.sub(
-                        other, output=(Path(save_directory) / file_name).absolute().__str__(), override=True
-                    )
-                elif operator == "* Multiply":
-                    new_fits = fits.mul(
-                        other, output=(Path(save_directory) / file_name).absolute().__str__(), override=True
-                    )
-                elif operator == "/ Divide":
-                    new_fits = fits.div(
-                        other, output=(Path(save_directory) / file_name).absolute().__str__(), override=True
-                    )
-                elif operator == "^ Power":
-                    new_fits = fits.pow(
-                        other, output=(Path(save_directory) / file_name).absolute().__str__(), override=True
-                    )
-                else:
-                    new_fits = fits.mod(
-                        other, output=(Path(save_directory) / file_name).absolute().__str__(), override=True
-                    )
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Calculating ...", "Operated", save_directory, self.fits_array,
+            lambda fits, output: getattr(fits, operation)(other, output=output, override=True)
+        )
 
 
 # noinspection PyUnresolvedReferences
@@ -1496,8 +1376,6 @@ class CCDProcForm(QWidget, Ui_FormCCDPROC):
         return super(CCDProcForm, self).eventFilter(source, event)
 
     def go(self):
-        warn = 0
-
         master_zero = self.labelZeroFile.text()
         master_dark = self.labelDarkFile.text()
         master_flat = self.labelFlatFile.text()
@@ -1519,66 +1397,24 @@ class CCDProcForm(QWidget, Ui_FormCCDPROC):
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Calibrating ...", "Abort", 0, len(self.fits_array), self)
+        # Only the last step writes the file, so none that is corrected in part is left when a step fails
+        def correct(fits, output):
+            steps = []
+            if master_zero:
+                steps.append(lambda image, **to: image.zero_correction(Fits.from_path(master_zero), force=force, **to))
+            if master_dark:
+                steps.append(lambda image, **to: image.dark_correction(Fits.from_path(master_dark), exposure=exposure,
+                                                                       force=force, **to))
+            if master_flat:
+                steps.append(lambda image, **to: image.flat_correction(Fits.from_path(master_flat), force=force, **to))
 
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
+            for step in steps[:-1]:
+                fits = step(fits)
+            return steps[-1](fits, output=output, override=True)
 
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Calibrated"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(save_directory) / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = Fits.from_data_header(fits.data(), fits.pure_header(), file_name.__str__())
-
-                if master_zero:
-                    new_fits = new_fits.zero_correction(
-                        Fits.from_path(master_zero), output=new_fits.file.absolute().__str__(),
-                        override=True, force=force,
-                    )
-
-                if master_dark:
-                    new_fits = new_fits.dark_correction(
-                        Fits.from_path(master_dark), exposure=exposure,
-                        output=new_fits.file.absolute().__str__(), override=True, force=force
-                    )
-
-                if master_flat:
-                    new_fits = new_fits.flat_correction(
-                        Fits.from_path(master_flat), output=new_fits.file.absolute().__str__()
-                        , override=True, force=force
-                    )
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Calibrating ...", "Calibrated", save_directory, self.fits_array, correct
+        )
 
     def show_image(self, file_label):
         file = file_label.text()
@@ -1609,6 +1445,15 @@ class CCDProcForm(QWidget, Ui_FormCCDPROC):
         file = self.parent.gui_functions.get_file("Flat File")
         if file:
             self.labelFlatFile.setText(file)
+
+
+def typed_value(text, old):
+    """What the text typed for a card means. It stays text where the card has text, such as a filter named F."""
+    if isinstance(old, str):
+        return text
+    if isinstance(old, bool) and text.capitalize() in ("T", "True", "F", "False"):
+        return text.capitalize().startswith("T")
+    return text if text in ("T", "F") else card_value(text)
 
 
 # noinspection PyUnresolvedReferences
@@ -1642,36 +1487,15 @@ class HeditForm(QWidget, Ui_FormHedit):
                                                [f"{each[0]} = {each[1].__str__()[:12]}" for each in data])
 
     def delete_header(self):
-        warn = 0
         key = self.lineEditKey.text()
 
-        progress = QtWidgets.QProgressDialog("Deleting Header ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                fits.hedit(key, delete=True)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
+        self.parent.gui_functions.do(
+            self, "Deleting the header ...", lambda fits: fits.hedit(key, delete=True),
+            [(fits,) for fits in self.fits_array], [fits.file.name for fits in self.fits_array]
+        )
         self.set_header()
 
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
-
     def save_update(self):
-        warn = 0
         is_key = self.checkBoxUseFromValue.isChecked()
         key = self.lineEditKey.text()
         if is_key:
@@ -1681,32 +1505,18 @@ class HeditForm(QWidget, Ui_FormHedit):
         comment = self.lineEditComment.text()
 
         if key.strip() == "":
-            self.parent.gun_functions.error("No key was given")
+            self.parent.gui_functions.error("No key was given")
             return
 
-        progress = QtWidgets.QProgressDialog("Editing Header ...", "Abort", 0, len(self.fits_array), self)
+        def edit(fits):
+            new = value if is_key else typed_value(value, fits.pure_header().get(key))
+            fits.hedit(key, new, comment, value_is_key=is_key)
 
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                fits.hedit(key, value, comment, value_is_key=is_key)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
+        self.parent.gui_functions.do(
+            self, "Editing the header ...", edit,
+            [(fits,) for fits in self.fits_array], [fits.file.name for fits in self.fits_array]
+        )
         self.set_header()
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
 
     def toggle(self):
         enabled = self.checkBoxUseFromValue.isChecked()
@@ -1793,8 +1603,6 @@ class CosmicCleanerForm(QWidget, Ui_FormCosmicCleaner):
         self.parent.settings.settings = settings
 
     def go(self):
-        warn = 0
-
         sigclip = self.doubleSpinSigclip.value()
         sigfrac = self.doubleSpinSigfrac.value()
         objlim = self.doubleSpinObjlim.value()
@@ -1816,54 +1624,15 @@ class CosmicCleanerForm(QWidget, Ui_FormCosmicCleaner):
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Cleaning ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Cleaned"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(save_directory) / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.cosmic_clean(
-                    sigclip=sigclip, sigfrac=sigfrac, objlim=objlim, gain=gain, readnoise=readnoise,
-                    satlevel=satlevel,
-                    niter=niter, sepmed=sepmed, cleantype=cleantype, fsmode=fsmode, psfmodel=psfmodel,
-                    psffwhm=psffwhm, psfsize=psfsize, psfbeta=psfbeta, gain_apply=gain_apply,
-                    output=file_name.absolute().__str__(), override=True
-                )
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Cleaning ...", "Cleaned", save_directory, self.fits_array,
+            lambda fits, output: fits.cosmic_clean(
+                sigclip=sigclip, sigfrac=sigfrac, objlim=objlim, gain=gain, readnoise=readnoise, satlevel=satlevel,
+                niter=niter, sepmed=sepmed, cleantype=cleantype, fsmode=fsmode, psfmodel=psfmodel,
+                psffwhm=psffwhm, psfsize=psfsize, psfbeta=psfbeta, gain_apply=gain_apply,
+                output=output, override=True
+            )
+        )
 
 
 # noinspection PyUnresolvedReferences
@@ -1899,6 +1668,7 @@ class HSelectForm(QWidget, Ui_FormHSelect):
         if file:
             header = self.parent.gui_functions.get_from_table_selected(self.tableWidgetHeaders)
             table = self.fits_array.hselect([h[0] for h in header])
+            self.parent.tell_skipped(self.fits_array)
             table.to_csv(file, index=True)
 
     def load(self):
@@ -1983,9 +1753,11 @@ class ShiftForm(QWidget, Ui_FormShift):
         self.pushButtonGo.clicked.connect(self.go)
 
     def go(self):
-        warn = 0
-
         ref = self.tableWidgetAmount.currentRow()
+
+        if ref < 0:
+            self.parent.gui_functions.error("Select the row of the reference image")
+            return
 
         ref_x = self.tableWidgetAmount.item(ref, 1).text()
         ref_y = self.tableWidgetAmount.item(ref, 2).text()
@@ -1997,50 +1769,14 @@ class ShiftForm(QWidget, Ui_FormShift):
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Shifting ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Shifted"])
-
-        for iteration, (fits, (_, x, y)) in enumerate(zip(self.fits_array, amounts)):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(save_directory) / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.shift(int(float(x) - float(ref_x)), int(float(y) - float(ref_y)),
-                                      output=file_name.absolute().__str__())
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Shifting ...", "Shifted", save_directory, self.fits_array,
+            lambda fits, output, amount: fits.shift(
+                round(float(amount[1]) - float(ref_x)), round(float(amount[2]) - float(ref_y)),
+                output=output, override=True
+            ),
+            amounts
+        )
 
     def draw_aperture(self):
 
@@ -2311,8 +2047,6 @@ class RotateForm(QWidget, Ui_FormRotate):
         self.pushButtonGo.clicked.connect(self.go)
 
     def go(self):
-        warn = 0
-
         amounts = self.parent.gui_functions.get_from_table(self.tableWidgetAmount)
 
         save_directory = self.parent.gui_functions.get_directory("Save Directory")
@@ -2320,51 +2054,11 @@ class RotateForm(QWidget, Ui_FormRotate):
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Rotating ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Rotated"])
-
-        for iteration, (fits, (_, angle)) in enumerate(zip(self.fits_array, amounts)):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(save_directory) / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.rotate(
-                    math.radians(-float(angle)), output=file_name.absolute().__str__(), override=True
-                )
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Rotating ...", "Rotated", save_directory, self.fits_array,
+            lambda fits, output, amount: fits.rotate(math.radians(-float(amount[1])), output=output, override=True),
+            amounts
+        )
 
     def rerotate(self):
         current_row = self.tableWidgetAmount.currentRow()
@@ -2614,8 +2308,6 @@ class CropForm(QWidget, Ui_FormCrop):
         self.pushButtonGO.clicked.connect(self.go)
 
     def go(self):
-        warn = 0
-
         x_amounts = self.spinBoxXAmount.value()
         y_amounts = self.spinBoxYAmount.value()
         w_amounts = self.spinBoxWAmount.value()
@@ -2625,50 +2317,10 @@ class CropForm(QWidget, Ui_FormCrop):
 
         if not save_directory:
             return
-        progress = QtWidgets.QProgressDialog("Cropping ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Cropped"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(save_directory) / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.crop(x_amounts, y_amounts, w_amounts, h_amounts,
-                                     output=file_name.absolute().__str__())
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = new_fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Cropping ...", "Cropped", save_directory, self.fits_array,
+            lambda fits, output: fits.crop(x_amounts, y_amounts, w_amounts, h_amounts, output=output, override=True)
+        )
 
     def reset_transform(self):
         x, y, swap = self.canvas.get_transforms()
@@ -2917,8 +2569,6 @@ class BinForm(QWidget, Ui_FormBin):
         self.pushButtonGo.clicked.connect(self.go)
 
     def go(self):
-        warn = 0
-
         x_amounts = self.spinBoxXAmount.value()
         y_amounts = self.spinBoxYAmount.value()
 
@@ -2927,49 +2577,10 @@ class BinForm(QWidget, Ui_FormBin):
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Binning ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Binned"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = Path(save_directory) / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.bin([x_amounts, y_amounts], output=file_name.absolute().__str__(), override=True)
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Binning ...", "Binned", save_directory, self.fits_array,
+            lambda fits, output: fits.bin([x_amounts, y_amounts], output=output, override=True)
+        )
 
     def fallow(self):
         if self.are_the_same:
@@ -3015,8 +2626,6 @@ class AlignForm(QWidget, Ui_FormAlign):
         self.parent.settings.settings = settings
 
     def go(self):
-        warn = 0
-
         reference = self.fits_array[self.comboBoxReference.currentIndex()]
         max_control_points = self.spinBoxMaxControlPoint.value()
         detection_sigma = self.doubleSpinDetectionSigma.value()
@@ -3027,52 +2636,13 @@ class AlignForm(QWidget, Ui_FormAlign):
         if not save_directory:
             return
 
-        progress = QtWidgets.QProgressDialog("Aligning ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Aligned"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = save_directory / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                new_fits = fits.align(
-                    reference, max_control_points=max_control_points, min_area=min_area,
-                    output=file_name.absolute().__str__(), override=True
-                )
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                statistics = fits.imstat()
-                for key, value in statistics.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Aligning ...", "Aligned", save_directory, self.fits_array,
+            lambda fits, output: fits.align(
+                reference, max_control_points=max_control_points, min_area=min_area,
+                detection_sigma=detection_sigma, output=output, override=True
+            )
+        )
 
     def show_reference(self):
         selected_file = self.fits_array[self.comboBoxReference.currentIndex()]
@@ -3171,19 +2741,28 @@ class CombineForm(QWidget, Ui_FormCombine):
             self.parent.gui_functions.error("Cannot convert at least one of weights to numeric")
             return
 
+        # Written only when it is ready, so that nothing appears after Abort
+        combined = self.parent.gui_functions.do_one(
+            self, "Combining ...",
+            lambda: self.fits_array.combine(method=method.lower(), clipping=clipping_to_use, weights=weights)
+        )
+        if combined is None:
+            return
+
         try:
-            combined = self.fits_array.combine(
-                method=method.lower(), clipping=clipping_to_use, weights=weights, output=file, override=True
-            )
+            combined = combined.save_as(file, override=True)
         except Exception as e:
             self.parent.logger.warning(e)
-            self.parent.gui_functions.error(e)
+            self.parent.gui_functions.error(str(e))
             return
 
         group = Path(file).stem
         self.parent.gui_functions.add_to_files(
             [combined.file.absolute().__str__()], self.parent.treeWidget, grp=group
         )
+
+        if method == "Median" and len(set(weights)) > 1:
+            self.parent.gui_functions.toast("The median does not use weights.\nUse Average or Sum for them.")
 
 
 # noinspection PyUnresolvedReferences
@@ -3324,10 +2903,8 @@ class DisplayForm(QWidget, Ui_FormDisplay):
             pd.DataFrame([f'']).to_clipboard(index=False, header=False)
 
     def map_sky(self):
-        try:
-            sky_map = self.fits_array[0].map_to_sky()
-        except Exception as e:
-            self.parent.gui_functions.error(str(e))
+        sky_map = self.parent.gui_functions.do_one(self, "Asking SIMBAD ...", self.fits_array[0].map_to_sky)
+        if sky_map is None:
             return
 
         del self.canvas.canvas.objects[1:]
@@ -3538,8 +3115,6 @@ class WCSForm(QWidget, Ui_FormWCS):
         self.current_angle = 0
 
     def go(self):
-        warn = 0
-
         reference = self.fits_array[self.comboBoxFile.currentIndex()]
         api_key = self.parent.settings.settings["edit"]["wcs"]["astrometry_apikey"]
         save_directory = self.parent.gui_functions.get_directory("Save Directory")
@@ -3548,85 +3123,23 @@ class WCSForm(QWidget, Ui_FormWCS):
             return
 
         if not api_key:
-            ak = self.parent.gui_functions.get_text(
-                "API Key", "I need your astrometry.net API Key", defalut=""
-            )
-            if not ak:
+            api_key, ok = self.parent.gui_functions.get_text("API Key", "I need your astrometry.net API Key")
+            if not ok or not api_key.strip():
                 self.parent.gui_functions.error("No API Key available. See: https://nova.astrometry.net/api_help")
                 self.parent.logger.warning("No API Key available.")
                 return
-            api_key = ak
+            api_key = api_key.strip()
 
-        progress = QtWidgets.QProgressDialog("Solving ...", "Abort", 0, len(self.fits_array), self)
-
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
-
-        try:
-            solved = reference.solve_field(api_key, False)
-        except Exception as e:
-
-            progress.close()
-            self.parent.gui_functions.error("Couldn't solve the reference image")
-            self.parent.logger.warning(e)
+        solved = self.parent.gui_functions.do_one(
+            self, f"Solving {reference.file.name} at astrometry.net ...", reference.solve_field, api_key
+        )
+        if solved is None:
             return
 
-        group_layer = CustomQTreeWidgetItem(self.parent.treeWidget, ["Solved"])
-
-        for iteration, fits in enumerate(self.fits_array):
-            try:
-                progress.setLabelText(f"Operating on {fits.file.name}")
-
-                file_name = save_directory / Path(fits.file.name)
-                if progress.wasCanceled():
-                    progress.setLabelText("ABORT!")
-                    break
-
-                ref_w = WCS(solved.pure_header())
-                t, (source_list, target_list) = astroalign.find_transform(
-                    source=fits.data(),
-                    target=solved.data()
-                )
-
-                xs = target_list[:, 0].flatten()
-                ys = target_list[:, 1].flatten()
-
-                new_xs = source_list[:, 0].flatten()
-                new_ys = source_list[:, 1].flatten()
-
-                skys = ref_w.pixel_to_world(xs.tolist(), ys.tolist())
-                w = fit_wcs_from_points([new_xs, new_ys], skys)
-
-                temp_header = Header()
-                # temp_header.extend(fits.pure_header(), unique=True, update=True)
-                temp_header.extend(w.to_header(), unique=True)
-                new_fits = Fits.from_data_header(fits.data(), header=temp_header, output=file_name)
-
-                group_layer.setFirstColumnSpanned(True)
-                file_name_layer = CustomQTreeWidgetItem(group_layer, [new_fits.file.name])
-                file_name_layer.setFirstColumnSpanned(True)
-
-                item = CustomQTreeWidgetItem(file_name_layer, ["Path", new_fits.file.resolve().parent.__str__()])
-                item.setFlags(QtCore.Qt.ItemIsEnabled)
-                stats = fits.imstat()
-                for key, value in stats.iloc[0].items():
-                    item = CustomQTreeWidgetItem(file_name_layer, [key.capitalize(), f"{value:.2f}"])
-                    item.setFlags(QtCore.Qt.ItemIsEnabled)
-
-                progress.setValue(iteration)
-
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
-
-        progress.close()
-        if group_layer.childCount() == 0:
-            self.parent.treeWidget.takeTopLevelItem(self.parent.treeWidget.indexOfTopLevelItem(group_layer))
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.make_images(
+            self, "Solving ...", "Solved", save_directory, self.fits_array,
+            lambda fits, output: fits.solve_from(solved, output=output, override=True)
+        )
 
     def load_files(self):
         files = [fits.file.name for fits in self.fits_array]
@@ -3904,73 +3417,59 @@ class HCalcForm(QWidget, Ui_FormHeaderCalculator):
         self.pushButtonGO.clicked.connect(self.go)
 
     def go(self):
-        warn = 0
-
         if not self.groupBoxTime.isChecked() and not self.groupBoxJDAirmass.isChecked():
             self.parent.gui_functions.error("No action. Nothing to do!")
             return
 
-        progress = QtWidgets.QProgressDialog("Calculating ...", "Abort", 0, len(self.fits_array), self)
+        time_key = self.comboBoxTimeInHeader.currentText()
+        observatory_key = self.comboBoxObservatoryInHeader.currentText()
+        object_key = self.comboBoxObjectInHeader.currentText()
+        with_airmass = self.groupBoxJDAirmass.isChecked()
 
-        progress.setWindowModality(QtCore.Qt.WindowModal)
-        progress.setFixedSize(progress.sizeHint() + QSize(400, 0))
-        progress.setWindowTitle('MYRaf: Please Wait')
-        progress.setAutoClose(True)
+        time_delta = None
+        if self.groupBoxTime.isChecked():
+            unit = self.comboBoxTimeType.currentText().lower() + "s"
+            amount = self.doubleSpinBoxTimeAmount.value()
+            if unit in ("months", "years"):
+                if not amount.is_integer():
+                    self.parent.gui_functions.error("Months and years need a whole number")
+                    return
+                amount = int(amount)
+            time_delta = relativedelta(**{unit: amount})
 
-        for iteration, fits in enumerate(self.fits_array):
-            progress.setLabelText(f"Operating on {fits.file.name}")
-            if progress.wasCanceled():
-                progress.setLabelText("ABORT!")
-                break
+        # Most images are of the same object, which is asked for only once
+        objects = {}
+        locations = {}
 
-            try:
-                current_time = Time(fits.pure_header()[self.comboBoxTimeInHeader.currentText()])
-                amount = self.doubleSpinBoxTimeAmount.value()
-                if self.groupBoxTime.isChecked():
-                    time_format = self.comboBoxTimeType.currentText()
-                    if time_format == "Second":
-                        time_delta = relativedelta(seconds=amount)
-                    elif time_format == "Minute":
-                        time_delta = relativedelta(minutes=amount)
-                    elif time_format == "Hour":
-                        time_delta = relativedelta(hours=amount)
-                    elif time_format == "Day":
-                        time_delta = relativedelta(days=amount)
-                    elif time_format == "Month":
-                        time_delta = relativedelta(months=amount)
-                    elif time_format == "Year":
-                        time_delta = relativedelta(years=amount)
-                    else:
-                        self.parent.gui_functions.error("Unrecognized time format.")
-                        return
-                    new_time = Time(current_time.to_datetime() + time_delta)
-                    fits.hedit("MY-DATE", new_time.strftime("%Y-%m-%d %H:%M:%S.%f"), comments="Calculated By MYRaf")
+        def calculate(fits):
+            header = fits.pure_header()
+            current_time = Time(header[time_key])
+            if time_delta is not None:
+                new_time = Time(current_time.to_datetime() + time_delta)
+                fits.hedit("MY-DATE", new_time.strftime("%Y-%m-%d %H:%M:%S.%f"), comments="Calculated By MYRaf")
 
-                if self.groupBoxJDAirmass.isChecked():
-                    observatory = fits.pure_header()[self.comboBoxObservatoryInHeader.currentText()]
-                    obj = fits.pure_header()[self.comboBoxObjectInHeader.currentText()]
-                    sky_object = SkyCoord.from_name(obj)
-                    location = ObservatoriesForm.get(observatory)
+            if with_airmass:
+                observatory, name = header[observatory_key], header[object_key]
+                if name not in objects:
+                    objects[name] = SkyCoord.from_name(name)
+                if observatory not in locations:
+                    locations[observatory] = ObservatoriesForm.get(observatory)
+                sky_object, location = objects[name], locations[observatory]
 
-                    ltt_heli = current_time.light_travel_time(sky_object, location=location, kind="heliocentric")
-                    hjd = current_time + ltt_heli
-                    ltt_bary = current_time.light_travel_time(sky_object, location=location, kind="barycentric")
-                    bjd = current_time + ltt_bary
+                ltt_heli = current_time.light_travel_time(sky_object, location=location, kind="heliocentric")
+                hjd = (current_time + ltt_heli).utc
+                ltt_bary = current_time.light_travel_time(sky_object, location=location, kind="barycentric")
+                bjd = current_time.tdb + ltt_bary
 
-                    altaz_frame = AltAz(obstime=current_time, location=location)
-                    altaz = sky_object.transform_to(altaz_frame)
-                    airmass = altaz.secz
-                    fits.hedit(["my_bjd", "my_hjd", "my_armss"], [hjd.jd, bjd.jd, airmass.value],
-                               comments=["Calculated By MYRaf", "Calculated By MYRaf", "Calculated By MYRaf"])
-            except Exception as e:
-                warn += 1
-                self.parent.logger.warning(e)
+                airmass = sky_object.transform_to(AltAz(obstime=current_time, location=location)).secz
+                fits.hedit(["my_hjd", "my_bjd", "my_armss"], [hjd.jd, bjd.jd, airmass.value],
+                           comments=["Heliocentric JD in UTC, by MYRaf", "Barycentric JD in TDB, by MYRaf",
+                                     "Airmass, by MYRaf"])
 
-            progress.setValue(iteration)
-        progress.close()
-
-        if warn > 0:
-            self.parent.gui_functions.toast(f"There were problems with {warn} files.\nCheck logs.")
+        self.parent.gui_functions.do(
+            self, "Calculating ...", calculate, [(fits,) for fits in self.fits_array],
+            [fits.file.name for fits in self.fits_array]
+        )
 
     def load(self):
         header = self.fits_array[0].header()
@@ -4006,7 +3505,7 @@ class ObservatoriesForm(QWidget, Ui_FormObservatory):
     @staticmethod
     def get(name):
 
-        observatory_file = database_dir() / "settings.json"
+        observatory_file = ObservatoriesForm.observatory_file()
         if observatory_file.exists():
             with open(observatory_file, "r") as f:
                 local_observatories = json.load(f)
@@ -4211,6 +3710,7 @@ class AboutForm(QWidget, Ui_FormAbout):
         super(AboutForm, self).__init__(parent)
         self.parent = parent
         self.setupUi(self)
+        self.label_3.setText(f"Version {__version__}")
 
         self.setWindowIcon(QIcon(LOGO))
 
@@ -4254,7 +3754,7 @@ class LogForm(QWidget, Ui_FormLog):
 
 # noinspection PyUnresolvedReferences
 def main():
-    parser = argparse.ArgumentParser(description='MYRaf V3 Beta')
+    parser = argparse.ArgumentParser(description=f'MYRaf {__version__}')
     parser.add_argument("--logger", "-ll", default=10, type=int,
                         help="Logger level: CRITICAL=50, ERROR=40, WARNING=30, INFO=20, DEBUG=10, NOTSET=0")
     parser.add_argument("--logfile", "-lf", default=None, type=str, help="Path to log file")

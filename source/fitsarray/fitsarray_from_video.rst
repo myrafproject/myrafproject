@@ -21,8 +21,8 @@ This method extracts frames from a video file and creates a ``FitsArray`` object
             The path of the video file as a string.
 
         ``start_time`` : ``Optional[Union[Time, float]]``
-            The start time of the video. It can be a ``Time`` object or a float representing the start time in seconds.
-            If ``None``, the first frame's ``MY_RELJD`` is considered zero (0).
+            The time of the first frame. It can be a ``Time`` object or a Julian date.
+            ``MY-RELJD`` of each frame is counted from it. If ``None``, that of the first frame is zero (0).
 
         ``logger`` : ``Optional[Logger]``
             An optional logger for logging messages during the operation.
@@ -39,6 +39,9 @@ This method extracts frames from a video file and creates a ``FitsArray`` object
 
         ``FileNotFoundError``
             Raised when the specified video file does not exist.
+
+        ``ValueError``
+            Raised when the file is not a video, does not have a frame rate, or ``start_time`` is not a time.
 
 
 ------------

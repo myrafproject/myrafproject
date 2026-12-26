@@ -51,6 +51,9 @@ Solves the field for the given FITS files.
         ``Unsolvable``
             Raised when the reference data cannot be solved or the operation times out.
 
+        ``ImageError``
+            Raised when the stars of an image cannot be matched with the reference, unless ``on_error`` is ``"skip"``: then the image is in ``skipped``, and the others are solved.
+
 
 
 

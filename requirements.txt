@@ -15,4 +15,4 @@ scipy
 ginga
 PyQt5
 pyqtdarktheme
-tdqm
+tqdm

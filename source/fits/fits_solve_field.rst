@@ -37,7 +37,7 @@ Solves the field for the given FITS file using Astrometry.net.
     **Raises**
 
         ``Unsolvable``
-            If the data is unsolvable or if a timeout occurs.
+            If the data is unsolvable or if a timeout occurs. The message has the reason, such as a wrong API key or a lost connection.
 
 
 ------------

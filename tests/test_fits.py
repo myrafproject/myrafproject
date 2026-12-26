@@ -191,9 +191,9 @@ class TestFits(unittest.TestCase):
         self.assertIsInstance(data, np.ndarray)
 
     def test_value(self):
-        data = self.SAMPLE.value(20, 20)
+        data = self.SAMPLE.value(20, 30)
         self.assertIsInstance(data, float)
-        self.assertEqual(data, self.SAMPLE.data()[20][20])
+        self.assertEqual(data, self.SAMPLE.data()[30][20])
 
     def test_value_out_of_boundaries(self):
         with self.assertRaises(IndexError):
@@ -948,7 +948,7 @@ class TestFits(unittest.TestCase):
         )
 
     def test_bin_asymmetric(self):
-        binned = self.SAMPLE.bin([4, 10])
+        binned = self.SAMPLE.bin([10, 4])
         self.assertEqual(
             self.SAMPLE.data().shape[0] // 4, binned.data().shape[0]
         )

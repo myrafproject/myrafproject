@@ -1,8 +1,8 @@
 # clean
 `clean` does cosmic clean on FITS files.
 
-usage: im clean [-h] [--sigclip SIGCLIP] [--sigfrac SIGFRAC] [--objlim OBJLIM] [--gain GAIN] [--readnoise READNOISE] [--satlevel SATLEVEL] [--niter NITER] [--sepmed]
-                [--cleantype CLEANTYPE] [--fsmode FSMODE] [--psfmodel PSFMODEL] [--psffwhm PSFFWHM] [--psfsize PSFSIZE] [--psfbeta PSFBETA] [--gain_apply]
+usage: im clean [-h] [--sigclip SIGCLIP] [--sigfrac SIGFRAC] [--objlim OBJLIM] [--gain GAIN] [--readnoise READNOISE] [--satlevel SATLEVEL] [--niter NITER] [--sepmed | --no-sepmed]
+                [--cleantype CLEANTYPE] [--fsmode FSMODE] [--psfmodel PSFMODEL] [--psffwhm PSFFWHM] [--psfsize PSFSIZE] [--psfbeta PSFBETA] [--gain_apply | --no-gain_apply]
                 output
 
 ## Positional Arguments:
@@ -17,9 +17,9 @@ usage: im clean [-h] [--sigclip SIGCLIP] [--sigfrac SIGFRAC] [--objlim OBJLIM] [
   - --readnoise READNOISE     Read noise of the image (electrons). Used to generate the noise model of the image.  
   - --satlevel SATLEVEL       Saturation level of the image (electrons). This value is used to detect saturated stars and pixels at or above this level are added to the mask.  
   - --niter NITER             Number of iterations of the LA Cosmic algorithm to perform.  
-  - --sepmed                  Use the separable median filter instead of the full median filter. The separable median is not identical to the full median filter, but they are approximately the same; the separable median filter is significantly faster and still detects cosmic rays well. Note, this is a performance feature, and not part of the original L.A. Cosmic.  
+  - --sepmed, --no-sepmed     Use the separable median filter instead of the full median filter. The separable median is not identical to the full median filter, but they are approximately the same; the separable median filter is significantly faster and still detects cosmic rays well. Note, this is a performance feature, and not part of the original L.A. Cosmic. This is the default.  
   - --cleantype CLEANTYPE     Set which clean algorithm is used. Options:  
-                              - "median": An unmasked 5x5 median filter.  
+                              - "median": The same as "medmask".  
                               - "medmask": A masked 5x5 median filter.  
                               - "meanmask": A masked 5x5 mean filter.  
                               - "idw": A masked 5x5 inverse distance weighted interpolation.  
@@ -30,4 +30,4 @@ usage: im clean [-h] [--sigclip SIGCLIP] [--sigfrac SIGFRAC] [--objlim OBJLIM] [
   - --psffwhm PSFFWHM         Full Width Half Maximum of the PSF to use to generate the kernel.  
   - --psfsize PSFSIZE         Size of the kernel to calculate. Returned kernel will have size `psfsize x psfsize`. `psfsize` should be odd.  
   - --psfbeta PSFBETA         Moffat beta parameter. Only used if `fsmode=="convolve"` and `psfmodel=="moffat"`.  
-  - --gain_apply              If True, return gain-corrected data with correct units; otherwise, do not gain-correct the data.  
+  - --gain_apply, --no-gain_apply  Return gain-corrected data, in electrons. This is the default.  

@@ -1,11 +1,22 @@
-data/
-.idea
-tst.py
-.tox
+# Python
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Tests
+.coverage
+.mypy_cache/
+.pytest_cache/
+.tox/
+
+# Editors and notebooks
+.idea/
+.ipynb_checkpoints/
+
+# Local files
+/data/
+/tst.py
 42.0
 myraf.log
-**/__pycache__/
-/example/.ipynb_checkpoints/
-.venv
-main.py
-dist

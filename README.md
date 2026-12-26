@@ -1,45 +1,73 @@
 ![myraf](https://github.com/myrafproject/myrafproject/actions/workflows/python-package.yml/badge.svg)
-![myraf](https://img.shields.io/badge/coverage-77%25-31c553)
+![myraf](https://img.shields.io/badge/library%20coverage-95%25-31c553)
 ![myraf](https://img.shields.io/badge/Win-%E2%9C%93-f5f5f5?logo=windows11)
 ![myraf](https://img.shields.io/badge/Ubuntu-%E2%9C%93-e95420?logo=Ubuntu)
 ![myraf](https://img.shields.io/badge/MacOS-%E2%9C%93-dadada?logo=macos)
-![myraf](https://img.shields.io/badge/Python-%2039,%20310,%20311-3776ab?logo=python)
+![myraf](https://img.shields.io/badge/Python-3.11-3776ab?logo=python)
 ![myraf](https://img.shields.io/badge/LIC-GNU/GPL%20V3-a32d2a?logo=GNU)
 
 # What is MYRaf?
 
-The MYRaf WAS a practicable astronomical image reduction and photometry software and interfaces for IRAF.
+MYRaf is software for the reduction and photometry of astronomical images. It has a window, commands for the terminal,
+and a Python library.
 
-Nowadays MYRaf uses astropy and other python's libraries to achieve its purpose. For this, MYRaf uses IRAF, PyRAF, and
-many other python packages with a Qt framework. Also, MYRaf is free software and distributed with a GPLv3 license. You
-can use it without restrictive licenses, make copies for your friends, school, or institution.
+MYRaf was an interface for IRAF once. MYRaf 3 needs neither IRAF nor PyRAF: it uses astropy, ccdproc, photutils, sep and
+other Python packages, and Qt for the window. MYRaf is free software and distributed with a GPLv3 license. You can use it
+without restrictive licenses, make copies for your friends, school, or institution.
 
-MYRaf is no longer Operating System depended and can be installed on all Operating Systems.
+MYRaf does not depend on the operating system. It is tested on Windows and Ubuntu.
 
 ## Installation
 
+MYRaf needs Python 3.11.
+
 ```bash
 pip install myraf
-  ```
+```
+
+GNOME users might get an error. See: https://stackoverflow.com/a/71402854/2681662
+
+OpenSuse users might get `ImportError: libgthread-2.0.so.0: cannot open shared object file: No such file or directory`.
+
+```bash
+sudo zypper install glib2 glib2-devel python311-devel
+```
+
+## Usage
+
+`myraf` starts the window:
+
+```bash
+myraf
+```
+
+`im` has the [commands for the terminal](example/command_line/im.md). This one shows the statistics of images:
+
+```bash
+im stat "*.fits"
+```
+
+The library is described [below](#myraf-as-a-library).
+
+## Problems
 
 If you have any problems during installation or usage, please contact us or create
-an [issue](https://github.com/myrafproject/myrafproject/issues/new). Before reporting an issue, please do not forget to
-run MYRaf v3 with DEBUG mode and share the outputs with us with the command below;
+an [issue](https://github.com/myrafproject/myrafproject/issues/new). Before reporting an issue, please run MYRaf in debug
+mode, do what fails again, and add the file `myraf.log` to the issue:
+
+```bash
+myraf --logger 10 --logfile myraf.log
+```
 
 Clear skies!
 
-GNOME users might get an error. See: https://stackoverflow.com/a/71402854/2681662
-OpenSuse users might get `ImportError: libgthread-2.0.so.0: cannot open shared object file: No such file or directory`. 
-```bash
-sudo zypper install glib2 glib2-devel python311-devel # If you're using python3.11
-```
 ______
 
 **MYRaf Project Team**
 
 **Yücel KILIÇ** | mailto:ykilic@iaa.es
 
-**Mohammad SHEMUNI** | mailto:niaei@pardus.org.tr
+**Mohammad NIAEI** | mailto:mohammad.niaei@tubitak.gov.tr
 
 For academic use, please cite the paper:
 
@@ -60,8 +88,8 @@ For academic use, please cite the paper:
 
 ## MYRaf as a library
 
-MYRaf has two base objects. `Fits` and `FitsArray`.
-Both has almost the same features. Let's explore:
+MYRaf has two base objects, `Fits` for an image and `FitsArray` for many. Both have almost the same features. Let's
+explore:
 
 - Fits object
     - [Creation](example/fits/create.ipynb)
@@ -89,8 +117,3 @@ Both has almost the same features. Let's explore:
     - [Photometry](example/fits_array/photometry.ipynb)
     - [Other](example/fits_array/other.ipynb)
 - [Command Line Tools](example/command_line/im.md)
-
-## MYRaf Telegram
-
-You need some simple coordinate calculation or even visibility chart?
-Check [@myrafproject_bot](https://t.me/myrafproject_bot). 

@@ -1,16 +1,15 @@
 from __future__ import annotations
 
-import inspect
-import warnings
+import re
+from functools import partial
 
 from tqdm import tqdm
 
 from glob import glob
 from logging import getLogger, Logger
 from pathlib import Path
-from typing import List, Union, Any, Optional, Iterator, Dict, Callable
+from typing import List, Union, Any, Optional, Iterable, Iterator, Dict, Callable, Tuple
 
-import astroalign
 import cv2
 import numpy as np
 import pandas as pd
@@ -19,25 +18,49 @@ from astropy.io.fits.header import Header
 from astropy.nddata import CCDData
 from astropy.time import Time
 from astropy.visualization import ZScaleInterval
-from astropy.wcs import WCS
-from astropy.wcs.utils import fit_wcs_from_points
 from ccdproc import Combiner
 from matplotlib import pyplot as plt, animation
 from sep import Background
 from typing_extensions import Self
 
-from .error import NumberOfElementError, OverCorrection, Unsolvable, NothingToDo
+from .error import ImageError, NumberOfElementError, OverCorrection, Unsolvable, NothingToDo
 from .fits import Fits
+from .headers import EXPOSURES, name_of
 from .models import DataArray, NUMERICS
-from .utils import Fixer, Check
-
-warnings.filterwarnings('ignore')
+from .utils import Fixer, Check, outliers
 
 __all__ = ["FitsArray"]
 
 
 class FitsArray(DataArray):
-    def __init__(self, fits_list: List[Fits], logger: Optional[Logger] = None, verbose: bool = False) -> None:
+    """
+    Many images, for the same operation on all of them.
+
+    Parameters
+    ----------
+    fits_list : List[Fits]
+        the images
+    logger : Logger, optional
+        The logger
+    verbose : bool, default=False
+        Show more
+    on_error : str, default="raise"
+        what to do when an operation fails for an image: "raise" stops with an `ImageError` that
+        names the file, and "skip" goes on without the image.
+
+    Attributes
+    ----------
+    skipped : List[ImageError]
+        the images that the last operation left out, with the reason. An array that is the
+        result of an operation has them, too.
+    """
+
+    def __init__(self, fits_list: List[Fits], logger: Optional[Logger] = None, verbose: bool = False,
+                 on_error: str = "raise") -> None:
+
+        Check.on_error(on_error)
+        self.on_error = on_error
+        self.skipped: List[ImageError] = []
 
         self.logger = getLogger(f"{self.__class__.__name__}") if logger is None else logger
 
@@ -70,7 +93,7 @@ class FitsArray(DataArray):
         if isinstance(key, int):
             return self.fits_list[key]
         elif isinstance(key, slice):
-            return self.__class__(self.fits_list[key])
+            return self.__class__(self.fits_list[key], **self.__options())
 
         self.logger.error("Wrong slice")
         raise ValueError("Wrong slice")
@@ -141,20 +164,81 @@ class FitsArray(DataArray):
 
         return self.div(other).pow(-1)
 
-    def __verbosify(self, iterator):
-        stack = inspect.stack()
-        caller_function = stack[1].function
-        if self.verbose:
-            try:
-                return tqdm(iterator, desc=f"{caller_function} - Processing files")
-            except Exception as e:
-                self.logger.warning(e)
+    def __options(self) -> Dict[str, Any]:
+        """What an array hands on to the ones that are made of it."""
+        return {"logger": self.logger, "verbose": self.verbose, "on_error": self.on_error}
 
-        return iterator
+    def __verbosify(self, name: str) -> Any:
+        """The images, with a progress bar if the user wants to see more."""
+        return tqdm(self, desc=f"{name} - Processing files") if self.verbose else self
+
+    def __each(self, name: str, function: Callable[..., Any], *lists: Iterable[Any]) -> List[Any]:
+        """
+        Call `function` with each image and the items of `lists` that belong to it.
+
+        All operations go through here, so that an image for which one fails is never left out
+        without the user knowing: see `on_error`.
+        """
+        self.skipped = []
+        results = []
+        for fits, *values in zip(self.__verbosify(name), *lists):
+            try:
+                results.append(function(fits, *values))
+            except NumberOfElementError:
+                # Coordinates of different lengths are wrong for every image
+                raise
+            except Exception as error:
+                failed = ImageError(abs(fits), error)
+                self.logger.error(failed)
+                if self.on_error == "raise":
+                    raise failed from error
+                self.skipped.append(failed)
+
+        return results
+
+    def __map(self, name: str, function: Callable[..., Fits], output: Optional[str], *lists: Iterable[Any]) -> Self:
+        """The array of the images that `function` makes of each image, its output file and `lists`."""
+        results = self.__each(name, function, Fixer.outputs(output, self), *lists)
+        if not results:
+            raise NumberOfElementError(f"{name} failed for all images. The first one is {self.skipped[0]}")
+
+        fits_array = self.__class__(results, **self.__options())
+        fits_array.skipped = list(self.skipped)
+        return fits_array
+
+    def __correct(self, name: str, function: Callable[..., Fits], output: Optional[str]) -> Self:
+        """As `__map`, but an image that is corrected already stays as it is."""
+
+        def corrected(fits: Fits, out: Optional[str]) -> Fits:
+            try:
+                return function(fits, out)
+            except OverCorrection:
+                return fits
+
+        return self.__map(name, corrected, output)
+
+    def __table(self, name: str, function: Callable[[Fits], pd.DataFrame]) -> pd.DataFrame:
+        """The tables that `function` makes of each image as a single one."""
+        tables = self.__each(name, function)
+        return pd.concat(tables) if tables else pd.DataFrame()
+
+    def __solved_table(self, name: str, function: Callable[[Fits], pd.DataFrame]) -> pd.DataFrame:
+        """As `__table`, for what needs a WCS."""
+        try:
+            table = self.__table(name, function)
+        except ImageError as failed:
+            if isinstance(failed.error, Unsolvable):
+                raise Unsolvable(str(failed)) from failed
+            raise
+
+        if len(self.skipped) == len(self):
+            raise Unsolvable("None of images were solvable")
+        return table
 
     @classmethod
     def from_video(cls, path: str, start_time: Optional[Union[Time, float]] = None,
-                   logger: Optional[Logger] = None, verbose: bool = False) -> Self:
+                   logger: Optional[Logger] = None, verbose: bool = False,
+                   on_error: str = "raise") -> Self:
         """
         Creates a `FitsArray` from frames of a video.
 
@@ -163,11 +247,15 @@ class FitsArray(DataArray):
         path : str
             path of the file as string
         start_time: Time or float, optional
-            start time of the video
+            time of the first frame, a number is a Julian date. `MY-RELJD` of each frame is counted from
+            it, or from 0 if it is not given
         logger: Logger, optional
             The logger
         verbose: bool, default=False
             Show more
+        on_error: str, default="raise"
+            what to do when an operation fails
+            for an image: "raise" an `ImageError`, or "skip" the image
 
         Returns
         -------
@@ -178,43 +266,44 @@ class FitsArray(DataArray):
         ------
         FileNotFoundError
             when the file does not exist
+        ValueError
+            when the file is not a video, does not have a frame rate, or `start_time` is not a time
         """
         Fits.high_precision = cls.high_precision
 
         if not Path(path).exists():
             raise FileNotFoundError(f"{path} does not exist")
 
+        try:
+            start = 0.0 if start_time is None else float(getattr(start_time, "jd", start_time))
+        except (TypeError, ValueError):
+            raise ValueError(f"start_time must be a Time or a Julian date, not {start_time!r}") from None
+
         cap = cv2.VideoCapture(path)
-        frames = []
-        success, frame = cap.read()
-        fps = cap.get(cv2.CAP_PROP_FPS)
+        frames: List[Fits] = []
+        try:
+            success, frame = cap.read()
+            if not success:
+                raise ValueError(f"{path} cannot be read as a video")
 
-        if isinstance(start_time, Time):
-            frame_number = start_time.jd
-        elif isinstance(start_time, float):
-            frame_number = start_time
-        else:
-            frame_number = 0
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            if not fps > 0:
+                raise ValueError(f"{path} does not have a frame rate, so the time of its frames is not known")
 
-        while success:
-            try:
+            while success:
                 gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                data = np.array(gray_frame)
-                fits_frame = Fits.from_data_header(data)
-                fits_frame.hedit(["MY-RELJD", "MY-EXPTM"], [frame_number / (fps * 86400), 1 / fps])
+                fits_frame = Fits.from_data_header(np.array(gray_frame))
+                fits_frame.hedit(["MY-RELJD", "MY-EXPTM"], [start + len(frames) / (fps * 86400), 1 / fps])
                 frames.append(fits_frame)
                 success, frame = cap.read()
-            except Exception:
-                pass
+        finally:
+            cap.release()
 
-            frame_number += 1
-
-        cap.release()
-
-        return cls(frames, logger=logger, verbose=verbose)
+        return cls(frames, logger=logger, verbose=verbose, on_error=on_error)
 
     @classmethod
-    def from_paths(cls, paths: List[str], logger: Optional[Logger] = None, verbose: bool = False) -> Self:
+    def from_paths(cls, paths: List[str], logger: Optional[Logger] = None, verbose: bool = False,
+                   on_error: str = "raise") -> Self:
         """
         Create a `FitsArray` from paths as list of strings
 
@@ -226,6 +315,9 @@ class FitsArray(DataArray):
             The logger
         verbose: bool, default=False
             Show more
+        on_error: str, default="raise"
+            what to do with a file that does not exist, and when an operation fails
+            for an image: "raise" an `ImageError`, or "skip" the image
 
         Returns
         -------
@@ -236,22 +328,32 @@ class FitsArray(DataArray):
         ------
         NumberOfElementError
             when the number of fits files is 0
+        ImageError
+            when a file does not exist and `on_error` is "raise"
         """
-        files = []
-        for each in map(Path, paths):
-            try:
-                Fits.high_precision = cls.high_precision
-                fits = Fits(each)
-                files.append(fits)
-            except FileNotFoundError:
-                pass
+        Check.on_error(on_error)
+        Fits.high_precision = cls.high_precision
 
-        return cls(files, logger=logger, verbose=verbose)
+        files = []
+        skipped = []
+        for path in map(Path, paths):
+            try:
+                files.append(Fits(path))
+            except FileNotFoundError as error:
+                failed = ImageError(str(path), error)
+                if on_error == "raise":
+                    raise failed from error
+                skipped.append(failed)
+
+        fits_array = cls(files, logger=logger, verbose=verbose, on_error=on_error)
+        fits_array.skipped = skipped
+        return fits_array
 
     @classmethod
-    def from_pattern(cls, pattern: str, logger: Optional[Logger] = None, verbose: bool = False) -> Self:
+    def from_pattern(cls, pattern: str, logger: Optional[Logger] = None, verbose: bool = False,
+                     on_error: str = "raise") -> Self:
         """
-        Create a `FitsArray` from patterns
+        Create a `FitsArray` from patterns. The files are sorted by name.
 
         Parameters
         ----------
@@ -261,6 +363,9 @@ class FitsArray(DataArray):
             The logger
         verbose: bool, default=False
             Show more
+        on_error: str, default="raise"
+            what to do with a file that does not exist, and when an operation fails
+            for an image: "raise" an `ImageError`, or "skip" the image
 
         Returns
         -------
@@ -272,10 +377,11 @@ class FitsArray(DataArray):
         NumberOfElementError
             when the number of fits files is 0
         """
-        return cls.from_paths(glob(pattern), logger=logger, verbose=verbose)
+        return cls.from_paths(sorted(glob(pattern)), logger=logger, verbose=verbose, on_error=on_error)
 
     @classmethod
-    def sample(cls, numer_of_samples: int = 10, logger: Optional[Logger] = None, verbose: bool = False) -> Self:
+    def sample(cls, numer_of_samples: int = 10, logger: Optional[Logger] = None, verbose: bool = False,
+               on_error: str = "raise") -> Self:
         """
         Creates a sample `FitsArray` object
         see: https://www.astropy.org/astropy-data/tutorials/FITS-images/HorseHead.fits
@@ -288,25 +394,21 @@ class FitsArray(DataArray):
             The logger
         verbose: bool, default=False
             Show more
+        on_error: str, default="raise"
+            what to do when an operation fails
+            for an image: "raise" an `ImageError`, or "skip" the image
 
         Returns
         -------
         FitsArray
             a `FitsArray` object.
         """
-        fits_objects = []
-        for i in range(numer_of_samples):
-            try:
-                Fits.high_precision = cls.high_precision
-                f = Fits.sample()
-                shifted = f.shift(i * 10, i * 10)
-                fits_objects.append(shifted)
-            except Exception as e:
-                _ = e
-        return cls(fits_objects, logger=logger, verbose=verbose)
+        Fits.high_precision = cls.high_precision
+        fits_objects = [Fits.sample().shift(i * 10, i * 10) for i in range(numer_of_samples)]
+        return cls(fits_objects, logger=logger, verbose=verbose, on_error=on_error)
 
     def files(self):
-        return [fits.file.absolute().__str__() for fits in self.__verbosify(self)]
+        return [fits.file.absolute().__str__() for fits in self.__verbosify("files")]
 
     def merge(self, other: Self) -> None:
         """
@@ -353,15 +455,7 @@ class FitsArray(DataArray):
         """
         self.logger.info("Getting header")
 
-        headers = []
-
-        for fits in self.__verbosify(self):
-            try:
-                headers.append(fits.header())
-            except Exception as e:
-                self.logger.warning(e)
-
-        return pd.concat(headers)
+        return self.__table("header", lambda fits: fits.header())
 
     def data(self) -> List[Any]:
         """
@@ -374,15 +468,7 @@ class FitsArray(DataArray):
         """
         self.logger.info("Getting data")
 
-        data = []
-
-        for fits in self.__verbosify(self):
-            try:
-                data.append(fits.data())
-            except ValueError:
-                pass
-
-        return data
+        return self.__each("data", lambda fits: fits.data())
 
     def value(self, x: int, y: int) -> pd.DataFrame:
         """
@@ -400,13 +486,7 @@ class FitsArray(DataArray):
             table of values of asked coordinate
         """
 
-        data = []
-        for fits in self.__verbosify(self):
-            try:
-                value = fits.value(x, y)
-                data.append([abs(fits), value])
-            except IndexError:
-                pass
+        data = self.__each("value", lambda fits: [abs(fits), fits.value(x, y)])
 
         return pd.DataFrame(
             data, columns=["image", "value"]
@@ -425,7 +505,7 @@ class FitsArray(DataArray):
 
         data = []
 
-        for fits in self.__verbosify(self):
+        for fits in self.__verbosify("pure_header"):
             data.append(fits.pure_header())
 
         return data
@@ -470,7 +550,7 @@ class FitsArray(DataArray):
         self.logger.info("Calculating image statistics")
 
         stats = []
-        for fits in self.__verbosify(self):
+        for fits in self.__verbosify("imstat"):
             stats.append(fits.imstat())
 
         return pd.concat(stats)
@@ -505,11 +585,9 @@ class FitsArray(DataArray):
         """
         self.logger.info("Editing header")
 
-        for fits in self.__verbosify(self):
-            try:
-                fits.hedit(keys, values=values, comments=comments, delete=delete, value_is_key=value_is_key)
-            except Exception as error:
-                self.logger.error(error)
+        self.__each("hedit", lambda fits: fits.hedit(
+            keys, values=values, comments=comments, delete=delete, value_is_key=value_is_key
+        ))
 
         return self
 
@@ -561,17 +639,7 @@ class FitsArray(DataArray):
         """
         self.logger.info("Saving all fits to as")
 
-        output_fits = Fixer.outputs(output, self)
-        fits_array = []
-        for fits, output_fit in zip(self.__verbosify(self), output_fits):
-
-            if output_fit is None:
-                continue
-
-            copied = fits.save_as(output_fit)
-            fits_array.append(copied)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("save_as", lambda fits, out: fits.save_as(out), output)
 
     def __prepare_weights(self,
                           weights: Optional[Union[List[str], List[Union[float, int]]]] = None
@@ -584,7 +652,7 @@ class FitsArray(DataArray):
             raise NumberOfElementError("Number of Fits must be equal to number of weights")
 
         weights_to_use = []
-        for fits, weight in zip(self.__verbosify(self), weights):
+        for fits, weight in zip(self, weights):
             if isinstance(weight, str):
                 header = fits.header()
                 if weight in header:
@@ -679,16 +747,7 @@ class FitsArray(DataArray):
 
         other_to_use = self.__prepare_arith(other)
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, the_other, output_fit in zip(self.__verbosify(self), other_to_use, outputs):
-            try:
-                result = fits.add(the_other, output_fit)
-                fits_array.append(result)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("add", lambda fits, out, value: fits.add(value, out), output, other_to_use)
 
     def sub(self, other: Union[Self, Fits, float, int, List[Union[Fits, float, int]]],
             output: Optional[str] = None) -> Self:
@@ -730,16 +789,7 @@ class FitsArray(DataArray):
 
         other_to_use = self.__prepare_arith(other)
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, the_other, output_fit in zip(self.__verbosify(self), other_to_use, outputs):
-            try:
-                result = fits.sub(the_other, output_fit)
-                fits_array.append(result)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("sub", lambda fits, out, value: fits.sub(value, out), output, other_to_use)
 
     def mul(self, other: Union[Self, Fits, float, int, List[Union[Fits, float, int]]],
             output: Optional[str] = None) -> Self:
@@ -781,16 +831,7 @@ class FitsArray(DataArray):
 
         other_to_use = self.__prepare_arith(other)
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, the_other, output_fit in zip(self.__verbosify(self), other_to_use, outputs):
-            try:
-                result = fits.mul(the_other, output_fit)
-                fits_array.append(result)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("mul", lambda fits, out, value: fits.mul(value, out), output, other_to_use)
 
     def div(self, other: Union[Self, Fits, float, int, List[Union[Fits, float, int]]],
             output: Optional[str] = None) -> Self:
@@ -832,16 +873,7 @@ class FitsArray(DataArray):
 
         other_to_use = self.__prepare_arith(other)
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, the_other, output_fit in zip(self.__verbosify(self), other_to_use, outputs):
-            try:
-                result = fits.div(the_other, output_fit)
-                fits_array.append(result)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("div", lambda fits, out, value: fits.div(value, out), output, other_to_use)
 
     def pow(self, other: Union[Self, Fits, float, int, List[Union[Fits, float, int]]],
             output: Optional[str] = None) -> Self:
@@ -883,16 +915,7 @@ class FitsArray(DataArray):
 
         other_to_use = self.__prepare_arith(other)
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, the_other, output_fit in zip(self, other_to_use, outputs):
-            try:
-                result = fits.pow(the_other, output_fit)
-                fits_array.append(result)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("pow", lambda fits, out, value: fits.pow(value, out), output, other_to_use)
 
     def imarith(self, other: Union[Self, Fits, float, int, List[Union[Fits, float, int]]],
                 operand: str, output: Optional[str] = None) -> Self:
@@ -936,16 +959,9 @@ class FitsArray(DataArray):
 
         other_to_use = self.__prepare_arith(other)
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, the_other, output_fit in zip(self.__verbosify(self), other_to_use, outputs):
-            try:
-                result = fits.imarith(the_other, operand, output_fit)
-                fits_array.append(result)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map(
+            "imarith", lambda fits, out, value: fits.imarith(value, operand, out), output, other_to_use
+        )
 
     def shift(self, xs: Union[List[int], int], ys: Union[List[int], int],
               output: Optional[str] = None) -> Self:
@@ -988,18 +1004,7 @@ class FitsArray(DataArray):
             self.logger.error("Number of xs, ys, and Fits in FitsArray must be equal")
             raise NumberOfElementError("Number of xs, ys, and Fits in FitsArray must be equal")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-
-        for fits, output_fit, x, y in zip(self.__verbosify(self), outputs, to_x_shift,
-                                          to_y_shift):
-            try:
-                shifted = fits.shift(x, y, output_fit)
-                fits_array.append(shifted)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("shift", lambda fits, out, x, y: fits.shift(x, y, out), output, to_x_shift, to_y_shift)
 
     def rotate(self, angle: Union[List[Union[float, int]], float, int],
                output: Optional[str] = None) -> Self:
@@ -1032,18 +1037,7 @@ class FitsArray(DataArray):
             self.logger.error("Number of rotate and Fits in FitsArray must be equal")
             raise NumberOfElementError("Number of rotate and Fits in FitsArray must be equal")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-
-        for fits, output_fit, ang in zip(self.__verbosify(self), outputs, to_rotate):
-
-            try:
-                rotated = fits.rotate(ang, output=output_fit)
-                fits_array.append(rotated)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("rotate", lambda fits, out, turn: fits.rotate(turn, out), output, to_rotate)
 
     def crop(self, xs: Union[List[int], int], ys: Union[List[int], int],
              widths: Union[List[int], int], heights: Union[List[int], int],
@@ -1108,21 +1102,10 @@ class FitsArray(DataArray):
             self.logger.error("Number of xs, ys, widths, heights, and Fits in FitsArray must be equal")
             raise NumberOfElementError("Number of xs, ys, widths, heights, and Fits in FitsArray must be equal")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-
-        for fits, output_fit, x, y, w, h in zip(
-                self.__verbosify(self), outputs, to_x_crop, to_y_crop, to_w_crop, to_h_crop
-        ):
-            try:
-                cropped = fits.crop(x, y, w, h, output_fit)
-                fits_array.append(cropped)
-            except IndexError as error:
-                self.logger.info(error)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map(
+            "crop", lambda fits, out, x, y, width, height: fits.crop(x, y, width, height, out), output,
+            to_x_crop, to_y_crop, to_w_crop, to_h_crop
+        )
 
     def bin(self, binning_factor: Union[int, List[int]], func: Callable[[Any], float] = np.mean,
             output: Optional[str] = None) -> Self:
@@ -1131,8 +1114,8 @@ class FitsArray(DataArray):
 
         Parameters
         ----------
-        binning_factor: Union[int, List[Union[int, List[int]]]]
-            Binning factor
+        binning_factor: Union[int, List[int]]
+            Binning factor; one for both axes, or [x, y]
         func: Callable[[Any], float], default `np.mean`
             the function to be used on merge
         output: str, optional
@@ -1153,22 +1136,11 @@ class FitsArray(DataArray):
 
         self.logger.info("Cropping all images")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            try:
-                binned = fits.bin(binning_factor, func=func, output=output_fit)
-                fits_array.append(binned)
-            except ValueError as error:
-                self.logger.info(error)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map("bin", lambda fits, out: fits.bin(binning_factor, func=func, output=out), output)
 
     def align(self, reference: Union[Fits, int] = 0, output: Optional[str] = None,
-              max_control_points: int = 50, min_area: int = 5) -> Self:
+              max_control_points: int = 50, min_area: int = 5,
+              detection_sigma: float = 5) -> Self:
         """
         Aligns the fits files with the given reference
 
@@ -1186,6 +1158,8 @@ class FitsArray(DataArray):
             find the transformation. [1]
         min_area: int, default=5
             Minimum number of connected pixels to be considered a source. [1]
+        detection_sigma: float, default=5
+            How many times the noise of the sky a source must be above it. [1]
 
         Returns
         -------
@@ -1207,19 +1181,11 @@ class FitsArray(DataArray):
             self.logger.error("reference cannot be FitsArray")
             raise ValueError(" reference cannot be FitsArray")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            try:
-                aligned = fits.align(the_reference, output_fit,
-                                     max_control_points=max_control_points,
-                                     min_area=min_area
-                                     )
-                fits_array.append(aligned)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map(
+            "align", lambda fits, out: fits.align(
+                the_reference, out, max_control_points=max_control_points, min_area=min_area, detection_sigma=detection_sigma
+            ), output
+        )
 
     def solve_field(self, api_key: str, reference: Union[Fits, int] = 0,
                     solve_timeout: int = 120, force_image_upload: bool = False,
@@ -1264,6 +1230,9 @@ class FitsArray(DataArray):
         ------
         Unsolvable
             when the reference data is unsolvable or timeout
+        ImageError
+            when the stars of an image cannot be matched with the reference, unless `on_error` is "skip":
+            then the image is in `skipped`, and the others are solved
         """
         self.logger.info("Solving field")
 
@@ -1284,39 +1253,11 @@ class FitsArray(DataArray):
             api_key, solve_timeout=solve_timeout, force_image_upload=force_image_upload
         )
 
-        ref_w = WCS(solved_fits.pure_header())
-
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            t, (source_list, target_list) = astroalign.find_transform(
-                source=fits.data(),
-                target=the_reference.data(),
-                max_control_points=max_control_points,
-                min_area=min_area,
-            )
-            try:
-                xs = target_list[:, 0].flatten()
-                ys = target_list[:, 1].flatten()
-
-                new_xs = source_list[:, 0].flatten()
-                new_ys = source_list[:, 1].flatten()
-
-                skys = ref_w.pixel_to_world(xs.tolist(), ys.tolist())
-                w = fit_wcs_from_points([new_xs, new_ys], skys)
-
-                temp_header = Header()
-                # temp_header.extend(fits.pure_header(), unique=True, update=True)
-                temp_header.extend(w.to_header(), unique=True)
-                fits_array.append(Fits.from_data_header(fits.data(), header=temp_header,
-                                                        output=output_fit))
-            except Unsolvable:
-                self.logger.info("No WCS found in header")
-            except AttributeError as e:
-                self.logger.info(e)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map(
+            "solve_field", lambda fits, out: fits.solve_from(
+                solved_fits, out, max_control_points=max_control_points, min_area=min_area
+            ), output
+        )
 
     def zero_correction(self, master_zero: Fits, output: Optional[str] = None,
                         force: bool = False) -> Self:
@@ -1339,20 +1280,9 @@ class FitsArray(DataArray):
         """
         self.logger.info("Making zero correction on the image")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            try:
-                zero_corrected = fits.zero_correction(master_zero,
-                                                      output=output_fit,
-                                                      force=force)
-                fits_array.append(zero_corrected)
-            except OverCorrection:
-                fits_array.append(fits)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__correct(
+            "zero_correction", lambda fits, out: fits.zero_correction(master_zero, output=out, force=force), output
+        )
 
     def dark_correction(self, master_dark: Fits, exposure: Optional[str] = None,
                         output: Optional[str] = None, force: bool = False) -> Self:
@@ -1378,24 +1308,14 @@ class FitsArray(DataArray):
         """
         self.logger.info("Making dark correction on the image")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            try:
-                dark_corrected = fits.dark_correction(master_dark,
-                                                      exposure=exposure,
-                                                      output=output_fit,
-                                                      force=force)
-                fits_array.append(dark_corrected)
-            except OverCorrection:
-                fits_array.append(fits)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__correct(
+            "dark_correction", lambda fits, out: fits.dark_correction(
+                master_dark, exposure=exposure, output=out, force=force
+            ), output
+        )
 
     def flat_correction(self, master_flat: Fits, output: Optional[str] = None,
-                        force: bool = False) -> Self:
+                        force: bool = False, min_value: Optional[float] = None) -> Self:
         """
         Does flat correction of the data
 
@@ -1407,6 +1327,9 @@ class FitsArray(DataArray):
             New path to save the files.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1415,24 +1338,15 @@ class FitsArray(DataArray):
         """
         self.logger.info("Making flat correction on the image")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            try:
-                flat_corrected = fits.flat_correction(master_flat,
-                                                      output=output_fit,
-                                                      force=force)
-                fits_array.append(flat_corrected)
-            except OverCorrection:
-                fits_array.append(fits)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__correct(
+            "flat_correction", lambda fits, out: fits.flat_correction(
+                master_flat, output=out, force=force, min_value=min_value
+            ), output
+        )
 
     def ccdproc(self, master_zero: Optional[Fits] = None, master_dark: Optional[Fits] = None,
                 master_flat: Optional[Fits] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                force: bool = False) -> Self:
+                force: bool = False, min_value: Optional[float] = None) -> Self:
         """
         Does ccd correction of the data
 
@@ -1450,6 +1364,9 @@ class FitsArray(DataArray):
             New path to save the files.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1461,21 +1378,12 @@ class FitsArray(DataArray):
         if all(each is None for each in [master_zero, master_dark, master_flat]):
             raise NothingToDo("None of master Zero, Dark, or Flat is not provided")
 
-        fits_array = []
-        outputs = Fixer.outputs(output, self)
-        for fits, output_fit in zip(self.__verbosify(self), outputs):
-            try:
-                ccd_corrected = fits.ccdproc(
-                    master_zero=master_zero, master_dark=master_dark, master_flat=master_flat,
-                    exposure=exposure, output=output_fit, force=force
-                )
-                fits_array.append(ccd_corrected)
-            except OverCorrection:
-                fits_array.append(fits)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__correct(
+            "ccdproc", lambda fits, out: fits.ccdproc(
+                master_zero=master_zero, master_dark=master_dark, master_flat=master_flat,
+                exposure=exposure, output=out, force=force, min_value=min_value
+            ), output
+        )
 
     def background(self) -> List[Background]:
         """
@@ -1490,7 +1398,7 @@ class FitsArray(DataArray):
 
         bkg = []
 
-        for fits in self.__verbosify(self):
+        for fits in self.__verbosify("background"):
             bkg.append(fits.background())
 
         return bkg
@@ -1553,7 +1461,9 @@ class FitsArray(DataArray):
 
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using sep
@@ -1570,6 +1480,12 @@ class FitsArray(DataArray):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1583,25 +1499,13 @@ class FitsArray(DataArray):
         """
         self.logger.info("Doing photometry (sep) on the image")
 
-        photometry = []
-        for fits in self.__verbosify(self):
-            try:
-                phot = fits.photometry_sep(xs, ys, rs, headers=headers, exposure=exposure)
-                photometry.append(phot)
-            except NumberOfElementError:
-                self.logger.error("The length of Xs and Ys must be equal")
-                raise NumberOfElementError("The length of Xs and Ys must be equal")
-            except Exception as error:
-                self.logger.error(error)
-
-        if len(photometry) < 1:
-            return pd.DataFrame()
-
-        return pd.concat(photometry)
+        return self.__table("photometry_sep", lambda fits: fits.photometry_sep(xs, ys, rs, headers=headers, exposure=exposure, annulus=annulus, gain=gain))
 
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using photutils
@@ -1618,6 +1522,12 @@ class FitsArray(DataArray):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1631,25 +1541,13 @@ class FitsArray(DataArray):
         """
         self.logger.info("Doing photometry (photutils) on the image")
 
-        photometry = []
-        for fits in self.__verbosify(self):
-            try:
-                phot = fits.photometry_phu(xs, ys, rs, headers=headers, exposure=exposure)
-                photometry.append(phot)
-            except NumberOfElementError:
-                self.logger.error("The length of Xs and Ys must be equal")
-                raise NumberOfElementError("The length of Xs and Ys must be equal")
-            except Exception as error:
-                self.logger.error(error)
-
-        if len(photometry) < 1:
-            return pd.DataFrame()
-
-        return pd.concat(photometry)
+        return self.__table("photometry_phu", lambda fits: fits.photometry_phu(xs, ys, rs, headers=headers, exposure=exposure, annulus=annulus, gain=gain))
 
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         """
         Does a photometry using both sep and photutils
@@ -1666,6 +1564,12 @@ class FitsArray(DataArray):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1677,18 +1581,7 @@ class FitsArray(DataArray):
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
         """
-        photometry = []
-        for fits in self.__verbosify(self):
-            try:
-                phot = fits.photometry(xs, ys, rs, headers=headers, exposure=exposure)
-                photometry.append(phot)
-            except Exception as error:
-                self.logger.error(error)
-
-        if len(photometry) < 1:
-            return pd.DataFrame()
-
-        return pd.concat(photometry)
+        return self.__table("photometry", lambda fits: fits.photometry(xs, ys, rs, headers=headers, exposure=exposure, annulus=annulus, gain=gain))
 
     def cosmic_clean(self, output: Optional[str] = None,
                      override: bool = False, sigclip: float = 4.5,
@@ -1697,7 +1590,7 @@ class FitsArray(DataArray):
                      niter: int = 4, sepmed: bool = True,
                      cleantype: str = 'meanmask', fsmode: str = 'median',
                      psfmodel: str = 'gauss', psffwhm: float = 2.5,
-                     psfsize: int = 7, psfk: Any = Optional[Any],
+                     psfsize: int = 7, psfk: Optional[Any] = None,
                      psfbeta: float = 4.765, gain_apply: bool = True) -> Self:
         """
         Clears cosmic rays from the fits files
@@ -1752,7 +1645,7 @@ class FitsArray(DataArray):
             Default: True. see [1]
         cleantype: str, default='meanmask'
             Set which clean algorithm is used:
-            1) "median": An unmasked 5x5 median filter.
+            1) "median": The same as "medmask".
             2) "medmask": A masked 5x5 median filter.
             3) "meanmask": A masked 5x5 mean filter.
             4) "idw": A masked 5x5 inverse distance weighted interpolation.
@@ -1801,25 +1694,18 @@ class FitsArray(DataArray):
         """
         self.logger.info("Cleaning the data")
 
-        outputs = Fixer.outputs(output, self)
-        clean_fits_array = []
-        for fits, out_fit in zip(self.__verbosify(self), outputs):
-            try:
-                clean_fits = fits.cosmic_clean(
-                    out_fit,
-                    override=override, sigclip=sigclip, sigfrac=sigfrac,
-                    objlim=objlim, gain=gain, readnoise=readnoise,
-                    satlevel=satlevel, niter=niter, sepmed=sepmed,
-                    cleantype=cleantype, fsmode=fsmode, psfmodel=psfmodel,
-                    psffwhm=psffwhm, psfsize=psfsize, psfk=psfk,
-                    psfbeta=psfbeta,
-                    gain_apply=gain_apply
-                )
-                clean_fits_array.append(clean_fits)
-            except Exception as error:
-                self.logger.error(error)
-
-        return self.__class__(clean_fits_array, logger=self.logger, verbose=self.verbose)
+        return self.__map(
+            "cosmic_clean", lambda fits, out: fits.cosmic_clean(
+                out,
+                override=override, sigclip=sigclip, sigfrac=sigfrac,
+                objlim=objlim, gain=gain, readnoise=readnoise,
+                satlevel=satlevel, niter=niter, sepmed=sepmed,
+                cleantype=cleantype, fsmode=fsmode, psfmodel=psfmodel,
+                psffwhm=psffwhm, psfsize=psfsize, psfk=psfk,
+                psfbeta=psfbeta,
+                gain_apply=gain_apply
+            ), output
+        )
 
     def show(self, scale: bool = True, interval: float = 1.0) -> None:
         """
@@ -1888,9 +1774,13 @@ class FitsArray(DataArray):
             if group not in headers.columns:
                 headers[group] = "N/A"
 
+        # The same objects, because a temporary file is deleted when its object goes
+        by_path = {abs(fits): fits for fits in self}
         grouped = {}
         for keys, df in headers.fillna("N/A").groupby(groups, dropna=False):
-            grouped[keys] = self.__class__.from_paths(df.index.tolist(), logger=self.logger, verbose=self.verbose)
+            grouped[keys] = self.__class__(
+                [by_path[path] for path in df.index], logger=self.logger, verbose=self.verbose
+            )
 
         return grouped
 
@@ -1905,9 +1795,12 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         weights: float or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
+            The median does not use them, which gives a warning
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -1941,18 +1834,70 @@ class FitsArray(DataArray):
 
         if clipping is not None:
             if "sigma".startswith(clipping):
-                combiner.sigma_clipping()
+                if len(self) < 3:
+                    self.logger.warning("sigma needs at least 3 images to tell which one is wrong. All are used")
+                combiner.data_arr.mask |= outliers(np.ma.masked_invalid(combiner.data_arr).filled(np.nan))
             else:
-                combiner.minmax_clipping()
+                if len(self) < 3:
+                    self.logger.error("minmax needs at least 3 images")
+                    raise ValueError("minmax leaves out the lowest and the highest value, so it needs at least 3 images")
+                combiner.clip_extrema(nlow=1, nhigh=1)
 
         combiner.weights = np.array(weights)
 
+        def average() -> Any:
+            # With weights, average_combine divides by those of all images, also where some were left out
+            return np.ma.average(np.ma.masked_invalid(combiner.data_arr), axis=0, weights=weights).filled(np.nan)
+
+        exposure: Callable[[List[float]], Any]
         if "median".startswith(method.lower()):
-            return Fits.from_data_header(data=combiner.median_combine().data, output=output, override=override)
+            if len(set(weights)) > 1:
+                self.logger.warning("The median does not use weights. Use the method average or sum for them")
+            combined, exposure = combiner.median_combine().data, np.mean
         elif "sum".startswith(method.lower()):
-            return Fits.from_data_header(data=combiner.sum_combine().data, output=output, override=override)
+            exposure = partial(np.dot, weights)
+            # What is left stands for all images, as the exposure does. A sum of fewer would leave holes
+            combined = combiner.sum_combine().data if clipping is None else average() * np.sum(weights)
         else:
-            return Fits.from_data_header(data=combiner.average_combine().data, output=output, override=override)
+            combined, exposure = average(), partial(np.average, weights=weights)
+
+        return Fits.from_data_header(
+            data=combined, header=self.__combined_header(exposure), output=output, override=override
+        )
+
+    def __combined_header(self, exposure: Callable[[List[float]], Any]) -> Header:
+        """
+        The header of a combined image: the one of the first image, with the exposure of the result
+        and, as IRAF does it, NCOMBINE and the names of the images in IMCMBnnn.
+
+        Parameters
+        ----------
+        exposure : Callable[[List[float]], Any]
+            gives the exposure of the result from the ones of the images
+        """
+        headers = self.pure_header()
+        header = headers[0].copy()
+
+        for key in EXPOSURES:
+            if key not in header:
+                continue
+            try:
+                exposures = [float(each[key]) for each in headers]
+            except (KeyError, TypeError, ValueError):
+                self.logger.warning(f"Not all images have {key}. The result has the one of the first image")
+                continue
+            result = float(exposure(exposures))
+            if not np.isclose(result, exposures[0]):
+                header[key] = result
+
+        for key in [key for key in header if re.fullmatch(r"IMCMB\d{3}", key)]:
+            del header[key]
+
+        header["NCOMBINE"] = (sum(int(each.get("NCOMBINE", 1)) for each in headers), "number of combined images")
+        for number, fits in enumerate(self.fits_list[:999], start=1):
+            header[f"IMCMB{number:03d}"] = name_of(fits.file)
+
+        return header
 
     def zero_combine(self, method: str = "median", clipping: Optional[str] = None,
                      output: Optional[str] = None, override: bool = False) -> Fits:
@@ -1964,7 +1909,9 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -1995,9 +1942,12 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
+            The median does not use them, which gives a warning
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -2032,9 +1982,12 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. sigma leaves out values
+            that are more than 3 sigma from the median. minmax leaves out the lowest and the highest value of
+            each pixel. Both need at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
+            The median does not use them, which gives a warning
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -2090,19 +2043,7 @@ class FitsArray(DataArray):
         if len(xs_to_use) != len(ys_to_use):
             raise ValueError("xs and ys must be equal in length")
 
-        skys = []
-        for each in self.__verbosify(self):
-            try:
-                skys.append(each.pixels_to_skys(xs_to_use, ys_to_use))
-            except ValueError as error:
-                self.logger.info(error)
-            except Unsolvable as error:
-                self.logger.info(error)
-
-        if len(skys) == 0:
-            raise Unsolvable("None of images were solvable")
-
-        return pd.concat(skys)
+        return self.__solved_table("pixels_to_skys", lambda fits: fits.pixels_to_skys(xs_to_use, ys_to_use))
 
     def skys_to_pixels(self, skys: Union[List[SkyCoord], SkyCoord]) -> pd.DataFrame:
         """
@@ -2126,18 +2067,7 @@ class FitsArray(DataArray):
         """
         self.logger.info("Calculating skys to pixels")
 
-        pixels = []
-
-        for each in self.__verbosify(self):
-            try:
-                pixels.append(each.skys_to_pixels(skys))
-            except Unsolvable as error:
-                self.logger.info(error)
-
-        if len(pixels) == 0:
-            raise Unsolvable("None of images were solvable")
-
-        return pd.concat(pixels)
+        return self.__solved_table("skys_to_pixels", lambda fits: fits.skys_to_pixels(skys))
 
     def map_to_sky(self) -> pd.DataFrame:
         """
@@ -2154,13 +2084,9 @@ class FitsArray(DataArray):
             when header does not contain WCS solution
 
         """
-        data = []
-        for fits in self.__verbosify(self):
-            try:
-                value = fits.map_to_sky()
-                for each in value[["name", "sky", "xcentroid", "ycentroid"]].values.tolist():
-                    data.append([abs(fits)] + each)
-            except Exception as e:
-                self.logger.warning(e)
+        def sources(fits: Fits) -> List[List[Any]]:
+            found = fits.map_to_sky()[["name", "sky", "xcentroid", "ycentroid"]]
+            return [[abs(fits)] + each for each in found.values.tolist()]
 
+        data = [source for image in self.__each("map_to_sky", sources) for source in image]
         return pd.DataFrame(data, columns=["image", "name", "sky", "xcentroid", "ycentroid"]).set_index("image")

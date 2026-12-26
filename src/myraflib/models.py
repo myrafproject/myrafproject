@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Optional, List, Union, Any, TYPE_CHECKING, Dict, Callable
+from typing import Optional, List, Union, Any, TYPE_CHECKING, Dict, Callable, Tuple
 
 import numpy as np
 from astropy.time import Time
@@ -128,7 +128,7 @@ class Data(ABC):
     @abstractmethod
     def align(self, reference: Self, output: Optional[str] = None,
               max_control_points: int = 50, min_area: int = 5,
-              override: bool = False) -> Self:
+              override: bool = False, detection_sigma: float = 5) -> Self:
         ...
 
     @abstractmethod
@@ -159,13 +159,13 @@ class Data(ABC):
 
     @abstractmethod
     def flat_correction(self, master_flat: Self, output: Optional[str] = None,
-                        override: bool = False, force: bool = False) -> Self:
+                        override: bool = False, force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
     def ccdproc(self, master_zero: Optional[Self] = None, master_dark: Optional[Self] = None,
                 master_flat: Optional[Self] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                override: bool = False, force: bool = False) -> Self:
+                override: bool = False, force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
@@ -186,21 +186,27 @@ class Data(ABC):
     def photometry_sep(self,
                        xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         ...
 
@@ -374,7 +380,8 @@ class DataArray(ABC):
 
     @abstractmethod
     def align(self, other: Union[Fits, int] = 0, output: Optional[str] = None,
-              max_control_points: int = 50, min_area: int = 5) -> Self:
+              max_control_points: int = 50, min_area: int = 5,
+              detection_sigma: float = 5) -> Self:
         ...
 
     @abstractmethod
@@ -400,13 +407,13 @@ class DataArray(ABC):
 
     @abstractmethod
     def flat_correction(self, master_flat: Fits,
-                        output: Optional[str] = None, force: bool = False) -> Self:
+                        output: Optional[str] = None, force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
     def ccdproc(self, master_zero: Optional[Fits] = None, master_dark: Optional[Fits] = None,
                 master_flat: Optional[Fits] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                force: bool = False) -> Self:
+                force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
@@ -426,21 +433,27 @@ class DataArray(ABC):
     @abstractmethod
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         ...
 

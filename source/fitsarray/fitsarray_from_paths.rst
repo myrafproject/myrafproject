@@ -7,7 +7,7 @@ Create a ``FitsArray`` from paths as a list of strings.
 
 ------------
 
-.. method:: FitsArray.from_paths(cls, paths: List[str], logger: Optional[Logger] = None, verbose: bool = False) -> Self
+.. method:: FitsArray.from_paths(cls, paths: List[str], logger: Optional[Logger] = None, verbose: bool = False, on_error: str = "raise") -> Self
 
     Create a ``FitsArray`` from paths as a list of strings.
 
@@ -26,6 +26,9 @@ Create a ``FitsArray`` from paths as a list of strings.
         ``verbose`` : ``bool``, optional, default=False
             If set to ``True``, additional information will be displayed during processing.
 
+        ``on_error`` : ``str``, optional, default="raise"
+            What to do with a file that does not exist, and when an operation fails for an image: ``"raise"`` an ``ImageError``, or ``"skip"`` the image.
+
     **Returns**
 
         ``FitsArray``
@@ -35,6 +38,9 @@ Create a ``FitsArray`` from paths as a list of strings.
 
         ``NumberOfElementError``
             Raised when the number of FITS files is 0.
+
+        ``ImageError``
+            Raised when a file does not exist and ``on_error`` is ``"raise"``.
 
 
 ------------

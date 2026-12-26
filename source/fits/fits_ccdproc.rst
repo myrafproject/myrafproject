@@ -7,7 +7,7 @@ Performs CCD processing corrections on the FITS data, allowing for zero, dark, a
 
 ------------
 
-.. method:: Fits.ccdproc(master_zero=None, master_dark=None, master_flat=None, exposure=None, output=None, override=False, force=False) -> Self
+.. method:: Fits.ccdproc(master_zero=None, master_dark=None, master_flat=None, exposure=None, output=None, override=False, force=False, min_value=None) -> Self
 
     Performs CCD processing corrections on the FITS data, allowing for zero, dark, and flat corrections in any combination.
 
@@ -33,6 +33,9 @@ Performs CCD processing corrections on the FITS data, allowing for zero, dark, a
 
         ``force`` : ``bool``, optional, default=False
             Flag to indicate overcorrection.
+
+        ``min_value`` : ``float``, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat is 0 or below are left as they are. In both cases a warning tells how many pixels there are.
 
     **Returns**
 
