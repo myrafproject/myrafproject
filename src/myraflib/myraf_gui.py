@@ -325,7 +325,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
 
         self.show_window(ArithmeticForm(self, fits_array))
 
-    def combine(self, combine_type=None):
+    def combine(self, combine_type="combine"):
         files = self.gui_functions.get_selected_files(self.treeWidget)
         fits = [(Path(f.child(0).text(1)) / Path(f.text(0))).absolute().__str__() for f in list(files.values())[0]]
 

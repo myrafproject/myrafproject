@@ -10,9 +10,9 @@ from astroquery.simbad import Simbad
 from myraflib import Fits, FitsArray
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def defaults(monkeypatch):
-    """The settings a user has who changes none; the older tests turn high precision on for good."""
+    """The settings a user has who changes none. The older tests turn high precision on, for themselves only."""
     monkeypatch.setattr(Fits, "high_precision", False)
     monkeypatch.setattr(FitsArray, "high_precision", False)
 

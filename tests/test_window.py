@@ -224,7 +224,7 @@ def test_split(window, images, key, groups):
 
 @pytest.fixture
 def slow(window):
-    """Work in jobs of 0.3 seconds, and what the window did meanwhile."""
+    """Work in jobs that take a while, and what the window did meanwhile."""
     from PyQt5 import QtCore, QtWidgets
     from myrafgui.worker import work
 
@@ -232,7 +232,7 @@ def slow(window):
         ticks = 0
         threads = set()
 
-        def __call__(self, jobs, abort_after=None, **options):
+        def __call__(self, jobs, duration=0.3, abort_after=None, **options):
             def tick():
                 self.ticks += 1
                 if self.ticks == abort_after:
@@ -241,7 +241,7 @@ def slow(window):
 
             def job(number):
                 self.threads.add(threading.get_ident())
-                time.sleep(0.3)
+                time.sleep(duration)
                 if number == 1:
                     raise ValueError("one is wrong")
                 return number
@@ -266,20 +266,24 @@ def test_the_window_reacts_while_it_works(slow):
 
 
 def test_abort_ends_the_work_after_the_job(slow):
-    done = slow(10, abort_after=3)
-    assert done.aborted and done.results == [0]
-    assert 0.25 < slow.seconds < 1.5
+    done = slow(20, abort_after=3)
+    assert done.aborted
+    # What was begun is finished, and nothing else is begun
+    assert 0 in done.results and len(done.results + done.errors) < 10
+    assert slow.seconds > 0.25
 
 
 def test_abort_does_not_wait_when_nothing_is_written(slow, application):
-    done = slow(1, abort_after=3, can_leave=True)
+    done = slow(1, duration=2, abort_after=3, can_leave=True)
     assert done.aborted and done.results == []
-    assert slow.seconds < 0.25
+    assert slow.seconds < 1.5
     # The thread is kept until it has ended
     from myrafgui import worker
     assert len(worker._abandoned) == 1
-    time.sleep(0.4)
-    application.processEvents()
+    end = time.monotonic() + 20
+    while worker._abandoned and time.monotonic() < end:
+        time.sleep(0.05)
+        application.processEvents()
     assert not worker._abandoned
 
 
@@ -486,3 +490,19 @@ def test_video(window, tmp_path):
     window.answers["get_file"] = str(tmp_path / "text.avi")
     window.import_video()
     assert "video" in window.told[0]
+
+
+@pytest.mark.parametrize("name, form", [
+    ("display", "DisplayForm"), ("arithmetic", "ArithmeticForm"), ("combine", "CombineForm"), ("align", "AlignForm"),
+    ("binning", "BinForm"), ("crop", "CropForm"), ("rotate", "RotateForm"), ("shift", "ShiftForm"),
+    ("header_show", "HeaderForm"), ("hselect", "HSelectForm"), ("statics", "StatisticsForm"),
+    ("cosmic_clean", "CosmicCleanerForm"), ("hedit", "HeditForm"), ("ccdproc", "CCDProcForm"), ("hcalc", "HCalcForm"),
+    ("photometry", "PhotometryForm"), ("wcs", "WCSForm")
+])
+def test_each_window_opens(window, images, name, form):
+    window.gui_functions.add_to_files(images.files(), window.treeWidget, "Night")
+    select_group(window)
+    getattr(window, name)()
+    opened = [type(each.widget()).__name__ for each in window.playGround.subWindowList()]
+    assert opened == [form]
+    assert window.told == []

@@ -490,9 +490,9 @@ class TestFitsArray(unittest.TestCase):
             self.assertIsInstance(data, np.ndarray)
 
     def test_value(self):
-        data = self.SAMPLE.value(200, 200)
+        data = self.SAMPLE.value(200, 120)
         self.assertIsInstance(data, pd.DataFrame)
-        self.assertListEqual(data["value"].tolist(), [each.data()[200][200] for each in self.SAMPLE])
+        self.assertListEqual(data["value"].tolist(), [each.data()[120][200] for each in self.SAMPLE])
 
     def test_pure_header(self):
         list_of_pure_headers = self.SAMPLE.pure_header()
