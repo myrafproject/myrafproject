@@ -7,6 +7,7 @@ import pytest
 from astropy.io.fits import Header
 from astropy.wcs import WCS
 
+from myraflib import Fits
 from myraflib.headers import replace_wcs, to_save, transform_wcs
 
 TAN = {"CTYPE1": "RA---TAN", "CTYPE2": "DEC--TAN", "CRVAL1": 150.0, "CRVAL2": 40.0, "CRPIX1": 60.5, "CRPIX2": 31.0}
@@ -48,6 +49,24 @@ def test_a_pixel_keeps_its_place_in_the_sky(way, operation):
 
     np.testing.assert_allclose(sky(new, *moved), sky(header, *points), rtol=0, atol=1e-10)
     assert dict(header) == WAYS[way], "the given header was changed"
+
+
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_the_plate_solution_of_a_dss_image(operation):
+    """The sample image has one besides its WCS, and it is the one that counts."""
+    matrix, offset = OPERATIONS[operation]
+    header = Fits.sample().pure_header()
+    points = np.random.default_rng(1).uniform(0, 890, (2, 50))
+    new = transform_wcs(header, matrix, offset)
+
+    difference = sky(new, *(matrix @ points + np.array(offset)[:, np.newaxis])) - sky(header, *points)
+    assert np.abs(difference).max() * 3600 < (1e-6 if operation == "shift" else 2e-4)
+    assert new["TELESCOP"] == header["TELESCOP"]
+
+
+def test_a_new_solution_replaces_the_plate_solution():
+    header = replace_wcs(Fits.sample().pure_header(), Header(WAYS["CD"]))
+    np.testing.assert_allclose(sky(header, 59.5, 30), [150, 40])
 
 
 def test_the_inverse_of_a_distortion():

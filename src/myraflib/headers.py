@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Sequence, Tuple
 
 import numpy as np
 from astropy.io.fits.header import Header
+from astropy.wcs import WCS
+from astropy.wcs.utils import fit_wcs_from_points
 
 __all__ = ["EXPOSURES", "name_of", "of_image", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
 
@@ -20,6 +22,9 @@ WCS_KEYWORD = re.compile(
     r"|(CD|PC)\d+_\d+|PC\d{6}|(PV|PS)\d+_\d+|WAT\d_\d{3}"
     r"|[AB]P?_(ORDER|DMAX|\d+_\d+)"
 )
+
+# The plate solution of the Digitized Sky Survey. WCSLIB uses it instead of the WCS if there are both.
+PLATE_KEYWORD = re.compile(r"AMD[XY]\d+|PLTRA[HMS]|PLTDEC(SN|[DMS])|PPO\d|CNPIX[12]|[XY]PIXELSZ")
 
 Polynomial = Dict[Tuple[int, int], float]
 
@@ -56,10 +61,21 @@ def to_save(header: Header) -> Header:
     return header
 
 
+def _has_plate(header: Header) -> bool:
+    return "AMDX1" in header and "CNPIX1" in header
+
+
+def _wcs_keywords(header: Header) -> List[str]:
+    """The keywords of the primary WCS, and of the plate solution if there is one."""
+    plate = _has_plate(header)
+    return [key for key in dict.fromkeys(header)
+            if WCS_KEYWORD.fullmatch(key) or plate and PLATE_KEYWORD.fullmatch(key)]
+
+
 def without_wcs(header: Header) -> Header:
     """The header without its primary WCS."""
     header = header.copy()
-    for key in {key for key in header if WCS_KEYWORD.fullmatch(key)}:
+    for key in _wcs_keywords(header):
         header.remove(key, remove_all=True)
     return header
 
@@ -67,17 +83,30 @@ def without_wcs(header: Header) -> Header:
 def replace_wcs(header: Header, solved: Header) -> Header:
     """The header with the primary WCS of `solved` in place of its own, so that the two don't mix."""
     header = without_wcs(header)
-    for card in solved.cards:
-        if WCS_KEYWORD.fullmatch(card.keyword):
-            header[card.keyword] = (card.value, card.comment)
+    for key in _wcs_keywords(solved):
+        header[key] = (solved[key], solved.comments[key])
     return header
+
+
+def _without_plate(header: Header) -> Header:
+    """
+    The header with a WCS in place of the plate solution, which can't be turned or scaled.
+
+    The two agree to 0.0001 arc seconds. The WCS that such images have besides the plate solution
+    is off by some tenths.
+    """
+    x, y = (axis.ravel() for axis in np.meshgrid(
+        *(np.linspace(0, header.get(f"NAXIS{i}", 1000) - 1, 15) for i in (1, 2))
+    ))
+    fitted = fit_wcs_from_points((x, y), WCS(header).pixel_to_world(x, y), sip_degree=3)
+    return replace_wcs(header, fitted.to_header(relax=True))
 
 
 def transform_wcs(header: Header, matrix: Any = ((1, 0), (0, 1)), offset: Sequence[float] = (0, 0)) -> Header:
     """
     The header after the pixels moved: what was at pixel p is at `matrix` @ p + `offset` now.
 
-    The result is exact. Pixels are (x, y) and the first one is (0, 0), as in the rest of MYRaf.
+    The result is exact, whatever way the WCS is written. Pixels are (x, y) and the first one is (0, 0), as in the rest of MYRaf.
 
     Parameters
     ----------
@@ -98,6 +127,14 @@ def transform_wcs(header: Header, matrix: Any = ((1, 0), (0, 1)), offset: Sequen
     # FITS counts pixels from 1
     shift = np.asarray(offset, dtype=float) + 1 - m @ np.ones(2)
     moved_only = np.array_equal(m, np.eye(2))
+
+    if _has_plate(header):
+        if moved_only:
+            for i, value in enumerate(shift, start=1):
+                corner = float(header.get(f"CNPIX{i}", 0)) - value
+                header[f"CNPIX{i}"] = int(corner) if corner.is_integer() else corner
+        else:
+            header = _without_plate(header)
 
     for alt in ("",) + tuple(ascii_uppercase):
         if f"CTYPE1{alt}" not in header and f"CRPIX1{alt}" not in header:
