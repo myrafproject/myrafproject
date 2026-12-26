@@ -196,13 +196,22 @@ class Fits(Data):
         ------
         FileNotFoundError
             when the file does not exist
+        ValueError
+            when the file is not an image
         """
         if not Path(path).exists():
             raise FileNotFoundError(f"File {path} does not exist")
 
-        image = cv2.imread(path)
-        gray_frame = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        return cls.from_data_header(gray_frame)
+        # OpenCV cannot open every path on Windows, but it can read the bytes.
+        # Without the flags it would reduce the image to 8 bits.
+        content = np.fromfile(path, dtype=np.uint8)
+        image = cv2.imdecode(content, cv2.IMREAD_ANYDEPTH | cv2.IMREAD_ANYCOLOR) if content.size else None
+        if image is None:
+            raise ValueError(f"{path} is not an image that can be read")
+
+        if image.ndim == 3:
+            image = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        return cls.from_data_header(image)
 
     @classmethod
     def from_path(cls, path: str) -> Self:
