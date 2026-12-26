@@ -1,12 +1,14 @@
 """Operations that move pixels: the header stays and the stars keep their place in the sky."""
 
 import math
+import re
 
 import numpy as np
 import pytest
 from astropy import units
 from astropy.coordinates import SkyCoord
 from astropy.io.fits import Header
+from astropy.table import Table
 from astropy.wcs import WCS
 
 from myraflib import Fits, FitsArray, fits as fits_module
@@ -128,3 +130,25 @@ def test_photometry_after_an_operation(one_star):
     table = one_star.shift(5, 5).photometry_sep(155, 65, 6, headers="FILTER", exposure="EXPTIME")
     assert len(table) == 1
     assert isinstance(Fits.from_path(abs(one_star)).pixels_to_skys(1, 1).sky.iloc[0], SkyCoord)
+
+
+def test_map_to_sky_searches_the_whole_image(one_star, simbad):
+    """The image is 4 arc minutes wide: corners that are rounded to 0.1 degrees are beside it."""
+    one_star.map_to_sky()
+    query, = simbad
+    numbers = re.search(r"POLYGON\('ICRS', ([^)]*)\)", query).group(1).split(",")
+    searched = SkyCoord(np.reshape([float(each) for each in numbers], (-1, 2)), unit="deg")
+    corners = WCS(one_star.pure_header()).pixel_to_world(
+        [-0.5, -0.5, WIDTH - 0.5, WIDTH - 0.5], [-0.5, HEIGHT - 0.5, HEIGHT - 0.5, -0.5])
+    assert searched.separation(corners).max() < 1e-3 * units.arcsec
+
+
+def test_map_to_sky_keeps_what_is_on_the_image(one_star, monkeypatch):
+    places = {"first pixel": (-0.4, -0.4), "last pixel": (WIDTH - 0.6, HEIGHT - 0.6), "star": (150, 60),
+              "left": (-0.6, 10), "above": (10, HEIGHT - 0.4)}
+    skies = WCS(one_star.pure_header()).pixel_to_world(*np.transpose(list(places.values())))
+    answer = Table({"main_id": list(places), "ra": skies.ra.deg, "dec": skies.dec.deg})
+    monkeypatch.setattr(fits_module.Simbad, "query_tap", lambda *_, **__: answer)
+    found = one_star.map_to_sky()
+    assert found["name"].tolist() == ["first pixel", "last pixel", "star"]
+    np.testing.assert_allclose(found[["xcentroid", "ycentroid"]].iloc[2].tolist(), (150, 60), atol=1e-4)
