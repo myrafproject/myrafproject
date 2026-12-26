@@ -1777,7 +1777,8 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
+            and the highest value of each pixel, and needs at least 3 images
         weights: float or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
         output: str, optional
@@ -1815,20 +1816,29 @@ class FitsArray(DataArray):
             if "sigma".startswith(clipping):
                 combiner.sigma_clipping()
             else:
-                combiner.minmax_clipping()
+                if len(self) < 3:
+                    self.logger.error("minmax needs at least 3 images")
+                    raise ValueError("minmax leaves out the lowest and the highest value, so it needs at least 3 images")
+                combiner.clip_extrema(nlow=1, nhigh=1)
 
         combiner.weights = np.array(weights)
 
+        def average() -> Any:
+            # With weights, average_combine divides by those of all images, also where some were left out
+            return np.ma.average(np.ma.masked_invalid(combiner.data_arr), axis=0, weights=weights).filled(np.nan)
+
         exposure: Callable[[List[float]], Any]
         if "median".startswith(method.lower()):
-            combined, exposure = combiner.median_combine(), np.mean
+            combined, exposure = combiner.median_combine().data, np.mean
         elif "sum".startswith(method.lower()):
-            combined, exposure = combiner.sum_combine(), partial(np.dot, weights)
+            exposure = partial(np.dot, weights)
+            # What is left stands for all images, as the exposure does. A sum of fewer would leave holes
+            combined = combiner.sum_combine().data if clipping is None else average() * np.sum(weights)
         else:
-            combined, exposure = combiner.average_combine(), partial(np.average, weights=weights)
+            combined, exposure = average(), partial(np.average, weights=weights)
 
         return Fits.from_data_header(
-            data=combined.data, header=self.__combined_header(exposure), output=output, override=override
+            data=combined, header=self.__combined_header(exposure), output=output, override=override
         )
 
     def __combined_header(self, exposure: Callable[[List[float]], Any]) -> Header:
@@ -1875,7 +1885,8 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
+            and the highest value of each pixel, and needs at least 3 images
         output: str, optional
             New path to save the files.
         override : bool, default=False
@@ -1906,7 +1917,8 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
+            and the highest value of each pixel, and needs at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
         output: str, optional
@@ -1943,7 +1955,8 @@ class FitsArray(DataArray):
         method : str
             method of combine. Either average, mean, or median
         clipping: str, optional
-            clipping method (same as rejection in IRAF). Either sigmaclip or minmax
+            clipping method (same as rejection in IRAF). Either sigma or minmax. minmax leaves out the lowest
+            and the highest value of each pixel, and needs at least 3 images
         weights: str, float, or int, optional
             weights to be applied before combining. If None [1, ...] will be used.
         output: str, optional

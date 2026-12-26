@@ -17,7 +17,7 @@ Combines ``FitsArray`` to a ``Fits`` optimized for zero combining.
             Method of combination. Either "average", "mean", or "median".
 
         ``clipping`` : ``str``, optional
-            Clipping method (same as rejection in IRAF). Either "sigmaclip" or "minmax".
+            Clipping method (same as rejection in IRAF). Either "sigma" or "minmax". ``minmax`` leaves out the lowest and the highest value of each pixel, and needs at least 3 images.
 
         ``output`` : ``str``, optional
             New path to save the files.
