@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "myraf"
-version = "3.1.5"
+dynamic = ["version"]
 description = "MYRaf; an astropy wrapper for astronomical photometry"
 authors = [
     { name = "Mohammad S.Niaei", email = "niaei@pardus.org.tr" },
@@ -55,6 +55,9 @@ im = "myraflib.commands:main"
 [tool.setuptools]
 packages = ["myraflib", "myrafgui"]
 package-dir = { "" = "src" }
+
+[tool.setuptools.dynamic]
+version = { attr = "myraflib.__version__" }
 
 [tool.setuptools.package-data]
 myraflib = ["py.typed", "sample.fits"]
