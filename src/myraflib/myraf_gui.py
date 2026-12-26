@@ -813,8 +813,8 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         exposure = self.comboBoxExposureInHeader.currentText()
 
-        numeric_coordinates_x = [int(float(coord[0])) for coord in coordinates]
-        numeric_coordinates_y = [int(float(coord[1])) for coord in coordinates]
+        numeric_coordinates_x = [float(coord[0]) for coord in coordinates]
+        numeric_coordinates_y = [float(coord[1]) for coord in coordinates]
         numeric_radii = [float(each) for each in radii]
         headers_to_extract = headers if headers else None
         exposure_in_header = None if exposure == "None" else exposure
@@ -1028,19 +1028,14 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
         aperture = self.aperture_to_show()
         del self.canvas.canvas.objects[1:]
         coordinates = self.parent.gui_functions.get_from_table(self.tableWidgetCoordinates)
-        for x, y in coordinates:
+        for coordinate in coordinates:
             try:
-                x = int(x)
-                y = int(y)
+                x, y = map(float, coordinate)
             except Exception as e:
                 self.parent.logger.warning(e)
                 return
 
-            color = "red"
-            if current_coord:
-                for each in current_coord:
-                    if each[0] == str(x) and each[1] == str(y):
-                        color = "blue"
+            color = "blue" if coordinate in current_coord else "red"
 
             circle = Circle(x, y, aperture, color, 5)
             self.canvas.canvas.add(circle)
@@ -1054,7 +1049,7 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         self.parent.gui_functions.add_to_table(
             self.tableWidgetCoordinates,
-            [[str(int(each)) for each in coord] for coord in coordinates]
+            [[f"{each:.3f}" for each in coord] for coord in coordinates]
         )
         self.draw_aperture()
 
@@ -1068,7 +1063,7 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
 
         self.parent.gui_functions.add_to_table(
             self.tableWidgetCoordinates,
-            [[str(int(each)) for each in coord] for coord in coordinates]
+            [[f"{each:.3f}" for each in coord] for coord in coordinates]
         )
         self.draw_aperture()
 
@@ -1087,7 +1082,7 @@ class PhotometryForm(QWidget, Ui_FormPhotometry):
                 the_x, the_y = self.canvas.get_data_xy(event.x(), event.y())
                 self.parent.gui_functions.add_to_table(
                     self.tableWidgetCoordinates,
-                    [[int(the_x).__str__(), int(the_y).__str__()]]
+                    [[f"{the_x:.3f}", f"{the_y:.3f}"]]
                 )
                 self.draw_aperture()
                 return True
@@ -2018,7 +2013,7 @@ class ShiftForm(QWidget, Ui_FormShift):
                     progress.setLabelText("ABORT!")
                     break
 
-                new_fits = fits.shift(int(float(x) - float(ref_x)), int(float(y) - float(ref_y)),
+                new_fits = fits.shift(round(float(x) - float(ref_x)), round(float(y) - float(ref_y)),
                                       output=file_name.absolute().__str__())
 
                 group_layer.setFirstColumnSpanned(True)
