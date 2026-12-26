@@ -102,3 +102,77 @@ def test_clean(im, files, options, sepmed, gain_apply):
     result = image(files / "out/a.fits").data()
     np.testing.assert_allclose(result, expected)
     assert (np.median(result) > 150) == gain_apply
+
+
+def test_header(im, files):
+    answer = json.loads(im("header", files / "in/*.fits"))
+    assert {path.rsplit("/", 1)[-1]: cards["FILTER"] for path, cards in answer.items()} == {"a.fits": "V", "b.fits": "V"}
+
+
+def test_value(im, files):
+    (value,), = [list(each.values()) for each in json.loads(im("value", files / "in/a.fits", 50, 30)).values()]
+    assert value == pytest.approx(image(files / "in/a.fits").data()[30, 50])
+
+
+def test_stat(im, files):
+    (answer,) = json.loads(im("stat", files / "in/a.fits")).values()
+    assert answer["mean"] == pytest.approx(image(files / "in/a.fits").data().mean())
+
+
+@pytest.mark.parametrize("operator, function", [
+    ("+", np.add), ("-", np.subtract), ("*", np.multiply), ("/", np.divide), ("**", np.power), ("^", np.power)
+])
+def test_arith_with_a_number(im, files, operator, function):
+    im("arith", files / "in/a.fits", operator, "1.5", files / "out")
+    np.testing.assert_allclose(image(files / "out/a.fits").data(), function(image(files / "in/a.fits").data(), 1.5), rtol=1e-5)
+
+
+def test_arith_with_a_file(im, files):
+    im("arith", files / "in/*.fits", "-", files / "in/a.fits", files / "out")
+    np.testing.assert_allclose(image(files / "out/a.fits").data(), 0)
+    assert np.abs(image(files / "out/b.fits").data()).max() > 10
+
+
+@pytest.mark.parametrize("command, arguments, shape", [
+    ("bin", (3, 2), (20, 20)), ("crop", (5, 10, 30, 20), (20, 30)), ("shift", (4, -2), (40, 60))
+])
+def test_moving_pixels(im, files, command, arguments, shape):
+    im(command, files / "in/*.fits", *arguments, files / "out")
+    original = image(files / "in/a.fits")
+    expected = {"bin": lambda: original.bin([3, 2]), "crop": lambda: original.crop(5, 10, 30, 20),
+                "shift": lambda: original.shift(4, -2)}[command]().data()
+    result = image(files / "out/a.fits").data()
+    assert result.shape == shape
+    np.testing.assert_allclose(result, expected)
+
+
+def test_pixels_and_skys(im, files):
+    (sky,) = json.loads(im("p2s", files / "in/a.fits", 30, 20)).values()
+    assert (sky["ra"], sky["dec"]) == pytest.approx((85.18969, -2.5))
+    (pixel,) = json.loads(im("s2p", files / "in/a.fits", 85.18969, -2.5)).values()
+    assert (pixel["xcentroid"], pixel["ycentroid"]) == pytest.approx((30, 20), abs=1e-5)
+
+
+def test_map2sky(im, files):
+    answer = json.loads(im("map2sky", files / "in/a.fits"))
+    assert list(answer) == ["* zet Ori"]
+    assert (answer["* zet Ori"]["x"], answer["* zet Ori"]["y"]) == pytest.approx((30, 20), abs=1e-5)
+
+
+def test_show(im, files, monkeypatch):
+    shown = []
+    monkeypatch.setattr("matplotlib.pyplot.show", lambda *_, **__: shown.append(True))
+    im("show", files / "in/*.fits")
+    assert shown
+
+
+@pytest.mark.parametrize("command, arguments", [
+    ("arith", ("+", 1)), ("bin", (2, 2)), ("crop", (0, 0, 5, 5)), ("rotate", (1,)), ("shift", (1, 1)), ("clean", ()), ("align", (0,))
+])
+def test_the_output_must_be_a_folder(im, files, command, arguments):
+    with pytest.raises(ValueError, match="existing directory"):
+        im(command, files / "in/*.fits", *arguments, files / "nosuch")
+
+
+def test_without_a_command_the_help_is_shown(im):
+    assert "map2sky" in im()
