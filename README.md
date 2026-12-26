@@ -49,6 +49,9 @@ im stat "*.fits"
 
 The library is described [below](#myraf-as-a-library).
 
+What is new, and which results of earlier versions need a second look, is in the
+[list of changes](https://github.com/myrafproject/myrafproject/blob/main/CHANGELOG.md).
+
 ## Problems
 
 If you have any problems during installation or usage, please contact us or create
