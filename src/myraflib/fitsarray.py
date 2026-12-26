@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import warnings
 from functools import partial
 
 from tqdm import tqdm
@@ -29,8 +28,6 @@ from .fits import Fits
 from .headers import EXPOSURES, name_of
 from .models import DataArray, NUMERICS
 from .utils import Fixer, Check
-
-warnings.filterwarnings('ignore')
 
 __all__ = ["FitsArray"]
 

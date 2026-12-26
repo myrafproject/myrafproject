@@ -17,7 +17,8 @@ from astropy.io.fits.header import Header
 from astropy.nddata import CCDData, block_reduce
 from astropy.stats import sigma_clipped_stats
 from astropy.visualization import ZScaleInterval
-from astropy.wcs import WCS
+from astropy.utils.exceptions import AstropyDeprecationWarning
+from astropy.wcs import FITSFixedWarning
 from astroquery.astrometry_net import AstrometryNet
 from astroquery.simbad import Simbad
 from ccdproc import cosmicray_lacosmic, subtract_bias, subtract_dark, flat_correct
@@ -31,9 +32,9 @@ from sep import extract as sep_extract, Background, sum_circle
 from typing_extensions import Self
 
 from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
-from .headers import name_of, of_image, replace_wcs, to_save, transform_wcs, without_wcs
+from .headers import name_of, of_image, read_wcs, replace_wcs, to_save, transform_wcs, without_wcs
 from .models import Data, NUMERICS
-from .utils import Fixer, Check
+from .utils import Fixer, Check, without_warnings
 
 __all__ = ["Fits"]
 
@@ -423,7 +424,8 @@ class Fits(Data):
         with fts.open(abs(self)) as hdus:
             index = self.__image_index(hdus)
 
-        ccd = CCDData.read(self.file, unit="adu", hdu=index)
+        with without_warnings(FITSFixedWarning):
+            ccd = CCDData.read(self.file, unit="adu", hdu=index)
         if index > 0:
             ccd.header.extend(without_wcs(self.__image_header()), unique=True)
         return ccd
@@ -1159,7 +1161,7 @@ class Fits(Data):
         self.logger.info("Solving field with another image")
 
         solution = solved.pure_header()
-        if not WCS(solution).has_celestial:
+        if not read_wcs(solution).has_celestial:
             raise Unsolvable(f"{solved.file.name} has no WCS")
 
         try:
@@ -1480,6 +1482,11 @@ class Fits(Data):
             sources,
         ).rename(columns={"x": "xcentroid", "y": "ycentroid"})
 
+    def __total_error(self, exposure: float) -> Any:
+        """The error of each pixel. photutils still uses a function that Astropy will remove."""
+        with without_warnings(AstropyDeprecationWarning):
+            return calc_total_error(self.data(), self.background(), exposure)
+
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
                        exposure: Optional[Union[str, float, int]] = None
@@ -1541,9 +1548,7 @@ class Fits(Data):
         background = self.background()
 
         clean_d = data - background.rms()
-        error = calc_total_error(
-            self.data(), background, exposure_to_use
-        )
+        error = self.__total_error(exposure_to_use)
         for new_r in new_rs:
             fluxes, flux_errs, flags = sum_circle(
                 data,
@@ -1645,9 +1650,7 @@ class Fits(Data):
             apertures = CircularAperture([
                 [new_x, new_y] for new_x, new_y in zip(new_xs, new_ys)
             ], r=new_r)
-            error = calc_total_error(
-                self.data(), self.background(), exposure_to_use
-            )
+            error = self.__total_error(exposure_to_use)
             phot_table = aperture_photometry(data, apertures, error=error)
 
             for phot_line in phot_table:
@@ -1723,14 +1726,13 @@ class Fits(Data):
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
         """
-        return pd.concat(
-            (self.photometry_sep(
-                xs, ys, rs, headers=headers, exposure=exposure
-            ),
-             self.photometry_phu(
-                 xs, ys, rs, headers=headers, exposure=exposure
-             ))
-        )
+        tables = [
+            self.photometry_sep(xs, ys, rs, headers=headers, exposure=exposure),
+            self.photometry_phu(xs, ys, rs, headers=headers, exposure=exposure),
+        ]
+        # pandas will treat columns without any value in another way, which makes no difference here
+        with without_warnings(FutureWarning):
+            return pd.concat(tables)
 
     def shift(self, x: int, y: int, output: Optional[str] = None, override: bool = False) -> Self:
         """
@@ -1922,7 +1924,7 @@ class Fits(Data):
 
         data = []
 
-        w = WCS(self.pure_header())
+        w = read_wcs(self.pure_header())
 
         for x, y in zip(xs_to_use, ys_to_use):
             sky = w.pixel_to_world(x, y)
@@ -1962,7 +1964,7 @@ class Fits(Data):
 
         data = []
 
-        w = WCS(self.pure_header())
+        w = read_wcs(self.pure_header())
 
         for sky in skys_to_use:
             try:

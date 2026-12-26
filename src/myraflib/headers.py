@@ -7,10 +7,12 @@ from typing import Any, Dict, List, Sequence, Tuple
 
 import numpy as np
 from astropy.io.fits.header import Header
-from astropy.wcs import WCS
+from astropy.wcs import WCS, FITSFixedWarning
 from astropy.wcs.utils import fit_wcs_from_points
 
-__all__ = ["EXPOSURES", "name_of", "of_image", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
+from .utils import without_warnings
+
+__all__ = ["EXPOSURES", "name_of", "of_image", "read_wcs", "to_save", "without_wcs", "replace_wcs", "transform_wcs"]
 
 # Keywords with the exposure time
 EXPOSURES = ("EXPTIME", "EXPOSURE", "XPOSURE", "EXP_TIME", "ITIME", "DARKTIME", "MY-EXPTM")
@@ -46,6 +48,12 @@ def of_image(primary: Header, extension: Header) -> Header:
         inherited = primary.copy(strip=True)
         header.extend(without_wcs(inherited) if "CTYPE1" in header else inherited, unique=True)
     return header
+
+
+def read_wcs(header: Header) -> WCS:
+    """The WCS of a header, without a warning for each thing that Astropy adds, like MJD-OBS from DATE-OBS."""
+    with without_warnings(FITSFixedWarning):
+        return WCS(header)
 
 
 def to_save(header: Header) -> Header:
@@ -98,7 +106,7 @@ def _without_plate(header: Header) -> Header:
     x, y = (axis.ravel() for axis in np.meshgrid(
         *(np.linspace(0, header.get(f"NAXIS{i}", 1000) - 1, 15) for i in (1, 2))
     ))
-    fitted = fit_wcs_from_points((x, y), WCS(header).pixel_to_world(x, y), sip_degree=3)
+    fitted = fit_wcs_from_points((x, y), read_wcs(header).pixel_to_world(x, y), sip_degree=3)
     return replace_wcs(header, fitted.to_header(relax=True))
 
 
