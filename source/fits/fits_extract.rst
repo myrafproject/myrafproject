@@ -22,7 +22,7 @@ Runs ``astroalign._find_sources`` to detect sources on the image.
     **Returns**
 
         ``pd.DataFrame``
-            A DataFrame containing a list of sources found on the image.
+            A DataFrame containing a list of sources found on the image. It is empty when there is none.
 
 
 ------------
