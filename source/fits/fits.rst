@@ -85,3 +85,4 @@ If a method returns a new `Fits` object, it can optionally accept two parameters
    :caption: Advanced Operations:
 
    fits_solve_field
+   fits_solve_from
