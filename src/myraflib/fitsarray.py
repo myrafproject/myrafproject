@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import inspect
+import re
 import warnings
+from functools import partial
 
 from tqdm import tqdm
 
@@ -25,6 +27,7 @@ from typing_extensions import Self
 
 from .error import NumberOfElementError, OverCorrection, Unsolvable, NothingToDo
 from .fits import Fits
+from .headers import EXPOSURES, name_of
 from .models import DataArray, NUMERICS
 from .utils import Fixer, Check
 
@@ -1923,12 +1926,51 @@ class FitsArray(DataArray):
 
         combiner.weights = np.array(weights)
 
+        exposure: Callable[[List[float]], Any]
         if "median".startswith(method.lower()):
-            return Fits.from_data_header(data=combiner.median_combine().data, output=output, override=override)
+            combined, exposure = combiner.median_combine(), np.mean
         elif "sum".startswith(method.lower()):
-            return Fits.from_data_header(data=combiner.sum_combine().data, output=output, override=override)
+            combined, exposure = combiner.sum_combine(), partial(np.dot, weights)
         else:
-            return Fits.from_data_header(data=combiner.average_combine().data, output=output, override=override)
+            combined, exposure = combiner.average_combine(), partial(np.average, weights=weights)
+
+        return Fits.from_data_header(
+            data=combined.data, header=self.__combined_header(exposure), output=output, override=override
+        )
+
+    def __combined_header(self, exposure: Callable[[List[float]], Any]) -> Header:
+        """
+        The header of a combined image: the one of the first image, with the exposure of the result
+        and, as IRAF does it, NCOMBINE and the names of the images in IMCMBnnn.
+
+        Parameters
+        ----------
+        exposure : Callable[[List[float]], Any]
+            gives the exposure of the result from the ones of the images
+        """
+        headers = self.pure_header()
+        header = headers[0].copy()
+
+        for key in EXPOSURES:
+            if key not in header:
+                continue
+            try:
+                exposures = [float(each[key]) for each in headers]
+            except (KeyError, TypeError, ValueError):
+                self.logger.warning(f"Not all images have {key}. The result has the one of the first image")
+                continue
+            result = float(exposure(exposures))
+            if not np.isclose(result, exposures[0]):
+                header[key] = result
+
+        for key in [key for key in header if re.fullmatch(r"IMCMB\d{3}", key)]:
+            del header[key]
+
+        header["NCOMBINE"] = (sum(int(each.get("NCOMBINE", 1)) for each in headers), "number of combined images")
+        for number, fits in enumerate(self.fits_list[:999], start=1):
+            header[f"IMCMB{number:03d}"] = name_of(fits.file)
+
+        return header
 
     def zero_combine(self, method: str = "median", clipping: Optional[str] = None,
                      output: Optional[str] = None, override: bool = False) -> Fits:

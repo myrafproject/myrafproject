@@ -31,7 +31,7 @@ from sep import extract as sep_extract, Background, sum_circle
 from typing_extensions import Self
 
 from .error import NothingToDo, AlignError, NumberOfElementError, OverCorrection, CardNotFound, Unsolvable
-from .headers import of_image, replace_wcs, to_save, transform_wcs, without_wcs
+from .headers import name_of, of_image, replace_wcs, to_save, transform_wcs, without_wcs
 from .models import Data, NUMERICS
 from .utils import Fixer, Check
 
@@ -1196,7 +1196,7 @@ class Fits(Data):
         if "MY-ZERO" not in self.header() or force:
             zero_corrected = subtract_bias(self.ccd(), master_zero.ccd())
             header = self.pure_header()
-            header["MY-ZERO"] = master_zero.file.name
+            header["MY-ZERO"] = name_of(master_zero.file)
 
             return self.__class__.from_data_header(
                 zero_corrected.data, header=header,
@@ -1259,7 +1259,7 @@ class Fits(Data):
                 **options, scale=True
             )
             header = self.pure_header()
-            header["MY-DARK"] = master_dark.file.name
+            header["MY-DARK"] = name_of(master_dark.file)
 
             return self.__class__.from_data_header(
                 dark_corrected.data, header=header,
@@ -1301,7 +1301,7 @@ class Fits(Data):
         if "MY-FLAT" not in self.header() or force:
             flat_corrected = flat_correct(self.ccd(), master_flat.ccd())
             header = self.pure_header()
-            header["MY-FLAT"] = master_flat.file.name
+            header["MY-FLAT"] = name_of(master_flat.file)
 
             return self.__class__.from_data_header(
                 flat_corrected.data, header=header,
@@ -1349,7 +1349,7 @@ class Fits(Data):
         if master_zero:
             if "MY-ZERO" not in self.header() or force:
                 corrected = subtract_bias(corrected, master_zero.ccd())
-                header["MY-ZERO"] = master_zero.file.name
+                header["MY-ZERO"] = name_of(master_zero.file)
 
         if master_dark:
             if "MY-DARK" not in self.header() or force:
@@ -1372,12 +1372,12 @@ class Fits(Data):
                     corrected, master_dark.ccd(),
                     **options, scale=True
                 )
-                header["MY-DARK"] = master_dark.file.name
+                header["MY-DARK"] = name_of(master_dark.file)
 
         if master_flat:
             if "MY-FLAT" not in self.header() or force:
                 corrected = flat_correct(corrected, master_flat.ccd())
-                header["MY-FLAT"] = master_flat.file.name
+                header["MY-FLAT"] = name_of(master_flat.file)
 
         return self.__class__.from_data_header(
             corrected.data, header=header,
