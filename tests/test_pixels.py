@@ -52,6 +52,15 @@ def test_value_is_x_then_y(make):
         image.value(1, 3)
 
 
+def test_bin_is_x_then_y(make):
+    binned = make(GRID).bin([2, 3])
+    np.testing.assert_array_equal(binned.data(), [[10.5, 12.5]])
+
+
+def test_bin_with_one_factor(make):
+    np.testing.assert_array_equal(make(GRID).bin(2, func=np.sum).data(), [[22, 30]])
+
+
 def test_cosmic_clean(defaults):
     """The example of issue 25."""
     image = Fits.sample()
