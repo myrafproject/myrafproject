@@ -102,6 +102,13 @@ def test_choices_match_the_library() -> None:
     assert _complete.AIRMASS_TYPES == _timing.AIRMASS_TYPES
 
 
+def test_help_of_combine_gives_the_library_s_defaults(capsys: pytest.CaptureFixture[str]) -> None:
+    text = " ".join(run(capsys, "combine", "--help")[1].split())
+    for option, default in (("--exposure-key KEY", _calibration.COMBINE["exposure"]),
+                            ("--minreplace VALUE", f"{_calibration.MINREPLACE:g}")):
+        assert re.search(rf"{option} [^()]*\(default: {default}\)", text), option
+
+
 def test_entry_point_allows_global_completion() -> None:
     assert Path(myrafcli.__file__).read_text().startswith("# PYTHON_ARGCOMPLETE_OK")
 

@@ -17,7 +17,7 @@ from myrafgui.forms.calibration import (  # noqa: E402
 )
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib._calibration import COMBINE_METHODS, PRESETS, REJECTIONS, SCALINGS  # noqa: E402
+from myraflib._calibration import COMBINE_METHODS, MINREPLACE, PRESETS, REJECTIONS, SCALINGS  # noqa: E402
 from myraflib.config import DEFAULT_SETTINGS, config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
@@ -148,6 +148,18 @@ def test_ccdproc_refusals(window: MainWindow, qtbot: Any, files: list[Path], mas
 
 def test_the_lists_are_the_librarys() -> None:
     assert set(KINDS) == set(PRESETS) and set(METHODS) == set(COMBINE_METHODS) and set(CLIPPINGS) == set(REJECTIONS)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_default_settings_are_the_presets(kind: str) -> None:
+    """Also those of options that the kind does not use, which the form's note does not name."""
+    stored = dict(DEFAULT_SETTINGS["operations"]["combine"][SETTINGS[kind]])
+    weight = {"None": "none", PRESETS[kind]["exposure"]: "exposure"}
+    options = {"method": METHODS[stored.pop("method")], "reject": CLIPPINGS[stored.pop("clipping")],
+               "scale": weight.get(stored["weight"], stored["weight"]), "exposure": PRESETS[kind]["exposure"]}
+    del stored["weight"]
+    assert stored.pop("minreplace", None) == (MINREPLACE if kind == "flat" else None)
+    assert {**options, **stored} == PRESETS[kind]
 
 
 def test_every_kind_starts_as_iraf(window: MainWindow) -> None:

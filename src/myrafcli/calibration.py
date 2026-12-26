@@ -9,8 +9,6 @@ from typing import Any
 from myrafcli import _common
 from myrafcli._complete import CLEAN_TYPES, COMBINE_KINDS, COMBINE_METHODS, FS_MODES, PSF_MODELS, REJECTIONS, SCALINGS
 
-COMBINE_OPTIONS = ("method", "reject", "scale", "nlow", "nhigh", "nkeep", "lsigma", "hsigma", "blank", "exposure")
-
 
 def register(subparsers: Any) -> None:
     """Add ``clean``, ``ccdproc`` and ``combine``."""
@@ -109,7 +107,9 @@ def run_ccdproc(args: argparse.Namespace) -> int:
 
 
 def run_combine(args: argparse.Namespace) -> int:
-    options = {name: getattr(args, name) for name in COMBINE_OPTIONS if getattr(args, name) is not None}
+    from myraflib._calibration import COMBINE
+
+    options = {name: getattr(args, name) for name in COMBINE if getattr(args, name) is not None}
     if args.minreplace is not None:
         if args.kind != "flat":
             raise _common.UsageError("--minreplace is for --kind flat only")

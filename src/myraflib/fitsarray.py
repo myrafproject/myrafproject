@@ -899,12 +899,12 @@ class FitsArray:
 
     @staticmethod
     def _preset(kind: str, options: dict[str, Any]) -> dict[str, Any]:
-        defaults = {"method": "average", "reject": "none", "scale": "none", "nlow": 1, "nhigh": 1, "nkeep": 1,
-                    "lsigma": 3.0, "hsigma": 3.0, "blank": 0.0, "exposure": "EXPTIME"}
-        unknown = sorted(set(options) - set(defaults))
+        """Return the options of the preset ``kind``, changed by ``options``."""
+        preset = _calibration.PRESETS[kind]
+        unknown = sorted(set(options) - set(preset))
         if unknown:
             raise TypeError(f"unknown combine option(s): {', '.join(unknown)}")
-        return {**defaults, **_calibration.PRESETS[kind], **options}
+        return {**preset, **options}
 
     def _combine(self, name: str, save_to: str | Path, overwrite: bool, params: dict[str, Any],
                  minreplace: float | None = None) -> Fits:

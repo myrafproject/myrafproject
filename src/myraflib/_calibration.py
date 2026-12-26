@@ -44,13 +44,16 @@ SCALINGS = ("none", *STATISTICS, "exposure")
 
 WORK = 2 ** 18  # values that combine works on at a time; more of them take more memory, and longer
 
-# IRAF defaults (imcombine and its presets); checked against IRAF's parameter files in phase 0.
+# Every option of combine with IRAF's default (imcombine), then with those of zerocombine, darkcombine and flatcombine;
+# checked against IRAF's parameter files in phase 0. The rest reads them from here. Where they must be written out,
+# in the signatures and in the settings, which have v3's names and numbers, tests compare them with these.
+COMBINE: dict[str, Any] = {"method": "average", "reject": "none", "scale": "none", "nlow": 1, "nhigh": 1, "nkeep": 1,
+                           "lsigma": 3.0, "hsigma": 3.0, "blank": 0.0, "exposure": "EXPTIME"}
 PRESETS: dict[str, dict[str, Any]] = {
-    "plain": {"method": "average", "reject": "none", "scale": "none"},
-    "zero": {"method": "average", "reject": "minmax", "nlow": 0, "nhigh": 1, "scale": "none"},
-    "dark": {"method": "average", "reject": "minmax", "nlow": 0, "nhigh": 1, "scale": "exposure"},
-    "flat": {"method": "average", "reject": "avsigclip", "nlow": 1, "nhigh": 1, "nkeep": 1, "scale": "mode",
-             "blank": 1.0},
+    "plain": COMBINE,
+    "zero": {**COMBINE, "reject": "minmax", "nlow": 0, "nhigh": 1},
+    "dark": {**COMBINE, "reject": "minmax", "nlow": 0, "nhigh": 1, "scale": "exposure"},
+    "flat": {**COMBINE, "reject": "avsigclip", "scale": "mode", "blank": 1.0},
 }
 MINREPLACE = 1.0  # IRAF's ccdproc: the lowest value of a pixel of a flat
 NORMAL_LEVEL = 10  # times minreplace; a flat with a lower median is left as it is: normal pixels would be raised

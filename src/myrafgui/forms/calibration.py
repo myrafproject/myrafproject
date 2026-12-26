@@ -120,7 +120,7 @@ class CombineForm(BaseForm):
         weight = read(f"{prefix}.weight").strip()
         scaling = "none" if weight.lower() in ("", "none", "custom") else weight if weight in SCALINGS else "exposure"
         self.form.scale.setCurrentText(scaling)
-        self.form.exposure.setText(weight if scaling == "exposure" and weight != "exposure" else "EXPTIME")
+        self.form.exposure.setText(weight if scaling == "exposure" and weight != "exposure" else preset["exposure"])
         self._update_fields()
 
     def values(self) -> dict[str, Any]:
@@ -171,8 +171,7 @@ class CombineForm(BaseForm):
 
     def _changed(self) -> list[str]:
         """Return the options in use that are not IRAF's for the kind chosen."""
-        own = {"nlow": 1, "nhigh": 1, "nkeep": 1, "lsigma": 3.0, "hsigma": 3.0, "blank": 0.0, "exposure": "EXPTIME",
-               "minreplace": MINREPLACE, **PRESETS[self.kind]}
+        own = {**PRESETS[self.kind], "minreplace": MINREPLACE}
         return [name for name, value in self.options().items() if value != own[name]]
 
     # ----- running ------------------------------------------------------------

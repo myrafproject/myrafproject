@@ -1,5 +1,6 @@
 """Calibration: zero, dark, flat, ccdproc, cosmic_clean and combine."""
 
+import inspect
 import threading
 import tracemalloc
 from pathlib import Path
@@ -615,7 +616,20 @@ def test_combine_errors() -> None:
             _calibration.combine(_ccds(1, 2), **option)
 
 
+@pytest.mark.parametrize("function", [_calibration.combine, FitsArray.combine, _imcombine.combine,
+                                      _calibration.scale_factors])
+def test_the_defaults_written_in_signatures_are_iraf_s(function: Any) -> None:
+    empty = inspect.Parameter.empty
+    written = {name: each.default for name, each in inspect.signature(function).parameters.items()
+               if name in _calibration.COMBINE and each.default is not empty}
+    assert written and written == {name: _calibration.COMBINE[name] for name in written}
+    if function in (_calibration.combine, FitsArray.combine):  # the others have only some of the options
+        assert set(written) == set(_calibration.COMBINE)
+
+
 def test_presets_use_known_options() -> None:
+    assert _calibration.PRESETS["plain"] == _calibration.COMBINE
+    assert {frozenset(preset) for preset in _calibration.PRESETS.values()} == {frozenset(_calibration.COMBINE)}
     for name, preset in _calibration.PRESETS.items():
         out = _calibration.combine(_ccds(10, 20, 30, 40, EXPTIME=[1.0, 1.0, 1.0, 1.0]), **preset)
         assert out.data.shape == (3, 4), name
