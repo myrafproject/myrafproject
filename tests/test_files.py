@@ -1,5 +1,7 @@
 """Opening and writing files."""
 
+import gc
+
 import numpy as np
 import pytest
 
@@ -23,3 +25,15 @@ def test_the_output_folder_is_made(images, tmp_path):
 def test_a_file_is_no_output_folder(images):
     with pytest.raises(NotADirectoryError, match="image0.fits"):
         images.add(1, output=abs(images[0]))
+
+
+@pytest.mark.parametrize("keys", ["FILTER", ["FILTER"]])
+def test_groups_keep_their_images(images, keys):
+    """The results of an operation are temporary files that go with their Fits objects."""
+    groups = list((images + 1).group_by(keys).values())
+    gc.collect()
+    assert [[image.data()[0, 0] for image in group] for group in groups] == [[1, 3], [2]]
+
+
+def test_groups_have_the_same_objects(images):
+    assert images.group_by("FILTER")[("R",)][1] is images[2]
