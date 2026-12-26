@@ -42,7 +42,7 @@ class DetectionForm(BaseForm):
         self._update_fields()
 
     def fields(self) -> Mapping[str, QtWidgets.QWidget]:
-        extract = {"sigma": self.form.extractThreshold, "maximum_area": self.form.area, "deblend": self.form.deblend,
+        extract = {"threshold": self.form.extractThreshold, "n_pixels": self.form.area, "deblend": self.form.deblend,
                    "n_levels": self.form.levels, "contrast": self.form.contrast, "box_size": self.form.boxSize,
                    "filter_size": self.form.filterSize}
         daofind = {"fwhm": self.form.fwhm, "threshold": self.form.daofindThreshold, "ratio": self.form.ratio,

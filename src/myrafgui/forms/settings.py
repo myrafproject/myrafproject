@@ -29,7 +29,7 @@ from myrafgui.widgets import NoWheel
 from myraflib import _worker, temp
 from myraflib._astrometry import SIMBAD_SERVER, simbad_servers
 from myraflib.config import SETTINGS_FILE, config
-from myraflib.utils import API_KEY_HELP, Fixer
+from myraflib.utils import API_KEY_HELP
 
 if TYPE_CHECKING:
     from myrafgui.main_window import MainWindow
@@ -134,7 +134,7 @@ class SettingsWindow(ToolWindow):
 
     def reread(self) -> None:
         """Show the settings as they are stored now; a text being typed is left alone."""
-        stored = Fixer.flatten(config.settings())
+        stored = config.values()
         for field in self.fields:
             if isinstance(field.widget, QtWidgets.QLineEdit) and field.widget.isModified():
                 continue

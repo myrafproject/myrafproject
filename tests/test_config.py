@@ -16,7 +16,7 @@ from astropy.coordinates.sites import UnknownSiteException
 from astropy.io import fits
 
 from myraflib import _timing, config as config_module
-from myraflib.config import DEFAULT_SETTINGS, Config, config
+from myraflib.config import DEFAULT_SETTINGS, EXTRACT, RENAMED, UNUSED, Config, config
 from myraflib.errors import ConfigError
 from myraflib.fits import Fits
 from myraflib.utils import Fixer
@@ -227,6 +227,47 @@ def test_broken_observatories_are_not_lost(config_folder: Path) -> None:
 def test_keys() -> None:
     keys = config.keys()
     assert "edit.wcs.astrometry_apikey" in keys and "api_key" in keys and "display" not in keys
+    assert set(config.values()) == set(keys) - {"api_key"} and len(set(keys)) == len(keys)
+    stored = Fixer.flatten(DEFAULT_SETTINGS)
+    assert set(RENAMED.values()) | set(UNUSED) == set(stored) - set(keys)  # of the names in the file
+    assert set(RENAMED) == set(config.values()) - set(stored)
+
+
+@pytest.mark.parametrize(("name", "old", "value"), [("n_pixels", "maximum_area", 9.0), ("threshold", "sigma", 2.5)])
+def test_a_setting_with_a_clearer_name_than_in_the_file(config_folder: Path, name: str, old: str,
+                                                        value: float) -> None:
+    new, old = f"{EXTRACT}.{name}", f"{EXTRACT}.{old}"
+    default = config.default(new)
+    assert config.default(old) == default == config.get(new) and value != default
+    config.set(new, str(value))
+    assert config.get(new) == config.get(old) == config.values()[new] == value and old not in config.values()
+    stored = Fixer.flatten(json.loads((config_folder / "settings.json").read_text()))
+    assert stored[old] == value and new not in stored  # MYRaf 3 finds its own name
+    config.set(old, value + 1)
+    assert config.get(new) == value + 1
+    config.reset(new)
+    assert config.get(old) == default
+    with pytest.raises(ConfigError, match=f"{name}: .*expected float"):
+        config.set(new, "many")
+
+
+def test_the_clearer_name_in_the_file_is_not_used(config_folder: Path, caplog: pytest.LogCaptureFixture) -> None:
+    config_folder.mkdir(parents=True)
+    by_hand = {"operations": {"photometry": {"sextractor": {"extract": {"n_pixels": 9, "sigma": 4}}}}}
+    (config_folder / "settings.json").write_text(json.dumps(by_hand))
+    for _ in range(3):
+        assert config.get(f"{EXTRACT}.n_pixels") == 5 and config.get(f"{EXTRACT}.threshold") == 4
+    (said,) = caplog.messages  # once, though the file is read on every call
+    assert "extract.n_pixels: in the file it is called maximum_area" in said
+
+
+def test_settings_that_only_v3_uses_stay_in_the_file(config_folder: Path) -> None:
+    config.set("workers", 3)
+    stored = Fixer.flatten(json.loads((config_folder / "settings.json").read_text()))
+    assert set(UNUSED) <= set(stored) and not set(UNUSED) & set(config.keys())
+    with pytest.raises(ValueError, match="is not valid") as error:
+        config.get("nope")
+    assert "n_pixels" in str(error.value) and "maximum_area" not in str(error.value)
 
 
 def test_fixer_difference() -> None:

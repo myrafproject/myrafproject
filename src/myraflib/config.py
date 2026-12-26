@@ -12,7 +12,8 @@ They are in the files ``settings.json`` and ``observatories.json``, which are re
 call: what a command changes, an open window sees. They are in one folder:
 ``~/.config/MYRaf`` on Linux, ``~/Library/Application Support/MYRaf`` on macOS, and
 ``~/AppData/Local/MYRaf`` on Windows. MYRaf 3 uses the same files, so its settings and
-observatories are kept.
+observatories are kept. Therefore two settings have an older name in ``settings.json``: ``n_pixels`` of
+``extract`` is ``maximum_area`` there, and its ``threshold`` is ``sigma``. ``config`` knows both names.
 
 A setting that you have not changed has the default of the MYRaf you use, also after an
 update.
@@ -76,7 +77,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "annulus": 10.0, "dannulus": 10.0, "salgorithm": "mode", "calgorithm": "auto", "cbox": 5.0, "epadu": "1",
             "readnoise": 0.0, "fwhm_gauss": False, "track": False,
             "sextractor": {
-                # SExtractor's and IRAF's options. sigma: extract's threshold; maximum_area: its fewest pixels.
+                # SExtractor's and IRAF's options. sigma: extract's threshold; maximum_area: its fewest pixels (see
+                # RENAMED).
                 "extract": {"sigma": 1.5, "maximum_area": 5.0, "deblend": True, "n_levels": 32, "contrast": 0.005,
                             "box_size": 64, "filter_size": 3},
                 # sigma: v3's clipping of the sky statistics, which v4 does not have.
@@ -116,6 +118,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 }
 
 ALIASES = {"api_key": "edit.wcs.astrometry_apikey"}
+
+# Two of v3's names say something else than what the setting is. They stay in the file, as v3 reads it too and stops
+# where one is missing; here is what the settings are called everywhere else, as the options of Fits.extract.
+EXTRACT = "operations.photometry.sextractor.extract"
+RENAMED = {f"{EXTRACT}.n_pixels": f"{EXTRACT}.maximum_area", f"{EXTRACT}.threshold": f"{EXTRACT}.sigma"}
+# Settings that only v3 uses. They stay in the file for it, and are not listed.
+UNUSED = ("operations.transform.align.maximum_control_point", "operations.transform.align.detection_sigma",
+          "operations.transform.align.minimum_area", "operations.photometry.kind",
+          "operations.photometry.sextractor.daofind.sigma")
 SECRETS = ("edit.wcs.astrometry_apikey",)  # not to be shown among the others, which one may copy for somebody else
 SHARES = ("memory.fraction", "temp.low_free", "temp.min_share")  # finite numbers; others may be inf or nan
 
@@ -199,7 +210,10 @@ class Config:
     # ----- settings -------------------------------------------------------
 
     def settings(self) -> dict[str, Any]:
-        """Return every setting as a nested dictionary: those that were changed, and the defaults of the others."""
+        """Return every setting as a nested dictionary: those that were changed, and the defaults of the others.
+
+        The names are those in the file; :meth:`values` has the names to use.
+        """
         return Fixer.merge(DEFAULT_SETTINGS, self._fitting(self._changed(), DEFAULT_SETTINGS))
 
     def _changed(self) -> dict[str, Any]:
@@ -226,6 +240,8 @@ class Config:
         for name, value in stored.items():
             key, default = f"{prefix}{name}", defaults.get(name)
             try:
+                if key in RENAMED:
+                    raise ConfigError(f"{key}: in the file it is called {RENAMED[key].split('.')[-1]}")
                 if not isinstance(default, dict):
                     fitting[name] = value if default is None else self._converted(key, value, default)
                 elif isinstance(value, dict):
@@ -249,12 +265,24 @@ class Config:
 
     def keys(self) -> list[str]:
         """Return the names of all the settings, then the short names some have (``api_key``)."""
-        return sorted(Fixer.flatten(DEFAULT_SETTINGS)) + sorted(ALIASES)
+        return sorted(self._named(Fixer.flatten(DEFAULT_SETTINGS))) + sorted(ALIASES)
+
+    def values(self) -> dict[str, Any]:
+        """Return every setting by its name: those that were changed, and the defaults of the others."""
+        return self._named(Fixer.flatten(self.settings()))
+
+    @staticmethod
+    def _named(stored: dict[str, Any]) -> dict[str, Any]:
+        """Return the settings of the file by the names to use, without those that only v3 uses."""
+        names = {old: new for new, old in RENAMED.items()}
+        return {names.get(key, key): value for key, value in stored.items() if key not in UNUSED}
 
     def _key(self, key: str) -> str:
-        key = ALIASES.get(key, key)
-        Checker.choice("key", key, sorted(Fixer.flatten(DEFAULT_SETTINGS)))
-        return key
+        """Return the name in the file of the setting ``key``, which may also be that name."""
+        stored = {**ALIASES, **RENAMED}.get(key, key)
+        if stored not in Fixer.flatten(DEFAULT_SETTINGS):
+            Checker.choice("key", key, self.keys())
+        return stored
 
     def get(self, key: str) -> Any:
         """Return the setting ``key``, such as ``"memory.fraction"``."""
@@ -272,11 +300,11 @@ class Config:
 
         Text is therefore fine for any setting: ``config.set("temp.auto_clean", "false")``.
         """
-        key = self._key(key)
+        stored = self._key(key)
         converted = self._converted(key, value, self.default(key))
         changed = self._changed()
         node = changed
-        *groups, name = key.split(".")
+        *groups, name = stored.split(".")
         for group in groups:
             if not isinstance(node.get(group), dict):  # not there, or a slip made by hand
                 node[group] = {}

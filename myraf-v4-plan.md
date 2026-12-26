@@ -444,6 +444,7 @@ src/myrafgui/
 - **Settings:**
   - `settings.json` and `observatories.json` keep their current file names and structure, so existing users keep their settings.
   - `settings.json` always holds every setting: MYRaf 3 uses the same file and stops where one is missing. Under `defaults` it also holds the defaults of the version that wrote it. A setting that is the same as there was not changed, and has the default of the version in use, also after an update (v0.0.136). MYRaf 3 records no defaults: all that is in its file counts, until it equals the default when v4 stores something.
+  - Two of v3's names say something else than what the setting is (v0.0.144, issue #141): `maximum_area` of `extract` is the fewest pixels of a source, and its `sigma` is the threshold. `myraf config`, completion and the library call them `n_pixels` and `threshold`, as the options of `extract`; the old names still work. The file keeps the old names, as MYRaf 3 stops without them. The five settings that only MYRaf 3 uses (`operations.transform.align.*`, `operations.photometry.kind`, `daofind.sigma`) stay in the file and are not listed. `config.values()` gives all the settings by the names to use, `config.settings()` as they are in the file.
   - A value of the wrong kind, after a slip made by hand, counts as not stored, and the log names it once. `3.0` and `"3"` are 3 for a whole number. `config set` repairs it; storing another setting leaves it as it is (v0.0.136).
   - Where the settings cannot be stored, a message says why and the window goes on: forms run, and closing it stops the running job first. Without a log file the log goes to the terminal (v0.0.136).
   - The astrometry.net API key keeps its current place in the settings, editable in the Settings window and the Astrometry form.
@@ -686,12 +687,14 @@ Decide these before writing code. Each one names the place in this plan it affec
 81. ~~**Phase 7 in steps**~~ Decided in v0.0.97: six steps, one commit each (7a–7f), as listed under Phases → 7.
 82. ~~**Dead pixels of flats with a mean of 1**~~ Decided in v0.0.142 ([#157](https://github.com/mshemuni/myrafproject/issues/157)): `flat_combine` leaves flats with a median below 10 × `minreplace` as they are, with a warning, as IRAF does not raise their pixels either.
 83. ~~**`merge` and `append`**~~ Decided in v0.0.143 ([#140](https://github.com/mshemuni/myrafproject/issues/140)): both add to the `FitsArray` and return it; with `save_to` they write copies of all the images and return those. This replaces v0.0.78, where `append` returned a new `FitsArray` and `merge` nothing.
+84. ~~**Names of settings that say something else**~~ Decided in v0.0.144 ([#141](https://github.com/mshemuni/myrafproject/issues/141)): the smallest area and the threshold of `extract` are called `n_pixels` and `threshold`; the settings file keeps MYRaf 3's names, and settings that only MYRaf 3 uses are no longer listed.
 
 ## Version
-The document is at **v0.0.143**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
+The document is at **v0.0.144**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
 
 | Version | Date | Changes |
 |---|---|---|
+| v0.0.144 | 2026-12-26 | Clear names for two settings of `extract` (issue #141): `n_pixels` and `threshold` instead of `maximum_area` and `sigma`. The file keeps MYRaf 3's names, so both versions can read it, and the old names still work. Five settings that only MYRaf 3 uses are no longer listed. |
 | v0.0.143 | 2026-12-26 | `merge` and `append` do the same thing (issue #140): both add to the `FitsArray` and return it; `save_to` writes copies instead. `append` returned a new `FitsArray`, so a loop with it lost the images without an error. |
 | v0.0.142 | 2026-12-26 | Dead pixels of flats (issue #157): `flat_combine` raises pixels below `minreplace` (1) to it, as IRAF's `ccdproc`. Flats with a median below 10 × `minreplace` are left as they are, with a warning. Dividing by a flat with pixels at or below 0 gives a warning. |
 | v0.0.141 | 2026-12-26 | The results of phase 9 (issue #100): the package, the CLI and the GUI are identical, and MYRaf, IRAF and the published eclipse time agree. What is outside a limit is explained. No second pass. |

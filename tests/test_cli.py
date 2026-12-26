@@ -775,6 +775,7 @@ def test_config(capsys: pytest.CaptureFixture[str], config_folder: Path) -> None
     assert code == 0 and json.loads(out)["temp.auto_clean"] is False
     code, out, _ = run(capsys, "config", "show")
     assert "temp.auto_clean" in out
+    assert "extract.n_pixels" in out and "maximum_area" not in out and "daofind.sigma " not in out
     assert run(capsys, "config", "reset", "temp.auto_clean")[0] == 0
     assert run(capsys, "config", "get", "temp.auto_clean")[1].strip() == "true"
     run(capsys, "config", "set", "workers", "3")
@@ -854,7 +855,8 @@ def test_completers(star_file: Path, config_folder: Path, monkeypatch: pytest.Mo
     config.add_observatory("Home", 40, 30)
     assert _complete.observatories() == ["Home", "Roque de los Muchachos"]
     assert _complete.own_observatories() == ["Home"]
-    assert "api_key" in _complete.settings_keys()
+    names = _complete.settings_keys()
+    assert "api_key" in names and not [name for name in names if name.endswith(("maximum_area", "extract.sigma"))]
     keys = _complete.header_keys(parsed_args=Namespace(file=[str(star_file.parent / "*.fits")]))
     assert "FILTER" in keys and "HISTORY" not in keys
     assert _complete.header_keys(parsed_args=Namespace(file=None)) == []

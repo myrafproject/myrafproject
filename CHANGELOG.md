@@ -39,6 +39,8 @@ Python 3.14 or newer. The last MYRaf 3, for Python 3.11, can still be installed 
 - `rotate` takes degrees, not radians, and turns counter-clockwise with row 0 at the bottom.
 - The defaults are IRAF's, or SExtractor's for `extract`. Master zeros, darks and flats are averages with rejection, not
   medians, and a dark is scaled to the exposure.
+- Two settings of `extract` are called what they are: `n_pixels`, the smallest area of a source, was `maximum_area`, and
+  `threshold` was `sigma`. The old names still work, and the settings file keeps them.
 - An image that cannot be processed stops the work with an error. It was left out of the result, with a message in the
   log.
 - The library and the command are installed with `pip install myraf`; the window needs `pip install "myraf[gui]"`.

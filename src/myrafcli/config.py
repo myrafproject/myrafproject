@@ -44,11 +44,9 @@ def register(subparsers: Any) -> None:
 
 def run_config(args: argparse.Namespace) -> int:
     from myraflib.config import SECRETS, config
-    from myraflib.utils import Fixer
 
     if args.action == "show":
-        settings = {key: "(set)" if key in SECRETS and value else value
-                    for key, value in Fixer.flatten(config.settings()).items()}
+        settings = {key: "(set)" if key in SECRETS and value else value for key, value in config.values().items()}
         if args.format == "json":
             return _common.print_json(settings)
         from astropy.table import QTable

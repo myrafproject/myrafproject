@@ -19,7 +19,7 @@ from myrafgui.marks import COLOURS, Layers, TableMarks, position_columns  # noqa
 from myrafgui.results import ResultWindow  # noqa: E402
 from myrafgui.viewer import Viewer  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib.config import DEFAULT_SETTINGS, config  # noqa: E402
+from myraflib.config import config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
 
@@ -191,17 +191,17 @@ def test_options_are_kept_and_defaults_are_the_library_s(window: MainWindow, qtb
 def test_default_options_are_the_library_s() -> None:
     import inspect
 
-    options = DEFAULT_SETTINGS["operations"]["photometry"]["sextractor"]
+    prefix = "operations.photometry.sextractor."
+    options = {key.removeprefix(prefix): config.default(key) for key in config.keys() if key.startswith(prefix)}
+    assert len(options) == 17
     extract = {name: each.default for name, each in inspect.signature(Fits.extract).parameters.items()}
-    renamed = {"sigma": "threshold", "maximum_area": "n_pixels"}
-    for name, value in options["extract"].items():
-        assert value == extract[renamed.get(name, name)], name
     daofind = {name: each.default for name, each in inspect.signature(Fits.daofind).parameters.items()}
-    for name, value in options["daofind"].items():
+    for key, value in options.items():
+        find, name = key.split(".")
         if name.endswith(("_low", "_high")):
             assert value == daofind[name.split("_")[0]][name.endswith("_high")], name
-        elif name != "sigma":
-            assert value == daofind[name], name
+        else:
+            assert value == {"extract": extract, "daofind": daofind}[find][name], name
 
 
 # ----- the background ------------------------------------------------------------------------------
