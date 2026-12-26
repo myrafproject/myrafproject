@@ -27,7 +27,7 @@ from astropy.wcs import WCS
 
 from myraflib import _storage, _writing
 from myraflib.errors import FileFormatError
-from myraflib.utils import Checker
+from myraflib.utils import STORAGE_KEYWORDS, Checker
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ def _contents(path: Path, changed: int, size: int) -> Contents:
                     images.append(Place(number, _storage.extension_name(item)))
                 elif axes > 2:
                     cubes.append(number)
-        described = any(card.keyword and card.keyword not in _storage.STORAGE_KEYWORDS for card in first.header.cards)
+        described = any(card.keyword and card.keyword not in STORAGE_KEYWORDS for card in first.header.cards)
         return Contents(tuple(images), tuple(cubes),
                         len(images) == 1 and not cubes and (images[0].hdu == 0 or not described))
 
@@ -106,7 +106,7 @@ def _ends_after(path: Path, first: Any) -> bool:
     return bool(size == (place["datLoc"] + place["datSpan"]) % 2 ** 32)
 
 
-def named(path: str | Path, hdu: int | str | None) -> tuple[Path, int | str | None]:
+def file_and_hdu(path: str | Path, hdu: int | str | None) -> tuple[Path, int | str | None]:
     """Return the file and the HDU that ``path`` names: ``mosaic.fits[2]`` is HDU 2 of ``mosaic.fits``."""
     file = Path(path)
     if hdu is None and not file.exists() and (match := _NAMED.fullmatch(str(path))) is not None:

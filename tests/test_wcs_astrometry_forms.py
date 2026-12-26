@@ -23,8 +23,8 @@ from myrafgui.forms.wcs import PIXELS, SIMBAD, SKYS, WcsForm, read_skys  # noqa:
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.results import ResultWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib._astrometry import SIMBAD_SERVER, simbad_servers  # noqa: E402
-from myraflib.config import DEFAULT_SETTINGS, config  # noqa: E402
+from myraflib.choices import simbad_servers  # noqa: E402
+from myraflib.config import DEFAULT_SETTINGS, SIMBAD_SERVER, config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
 

@@ -47,7 +47,7 @@ from astropy.wcs import WCS, FITSFixedWarning
 
 from myraflib import _header, _writing
 from myraflib.errors import Advice, CubeError, FileFormatError, MYRafError
-from myraflib.utils import Checker
+from myraflib.utils import STORAGE_KEYWORDS, Checker
 
 logger = logging.getLogger(__name__)
 
@@ -64,19 +64,12 @@ _UNCERTAINTY_TYPES: dict[str, type[NDUncertainty]] = {
     "InverseVariance": InverseVariance,
 }
 
-# Keywords that describe the stored array or the file structure, not the image;
-# astropy writes them again on save.
-_STORAGE_KEYWORDS = (
-    "SIMPLE", "XTENSION", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "NAXIS3", "EXTEND",
-    "PCOUNT", "GCOUNT", "EXTNAME", "EXTVER", "INHERIT", "BZERO", "BSCALE", "BLANK", "CHECKSUM", "DATASUM",
-)
 # What an extension never takes over from the primary header, as in IRAF (fxf_match_str); NEXTEND counts extensions.
-_NOT_INHERITED = {*_STORAGE_KEYWORDS, "", "COMMENT", "HISTORY", "DATE", "ORIGIN", "IRAF-TLM", "NEXTEND"}
+_NOT_INHERITED = {*STORAGE_KEYWORDS, "", "COMMENT", "HISTORY", "DATE", "ORIGIN", "IRAF-TLM", "NEXTEND"}
 
-STORAGE_KEYWORDS = _STORAGE_KEYWORDS  # public name, for hedit's refusal
 
 # Keywords that describe a WCS (with an optional alternate-WCS letter).
-_WCS_KEYWORD = re.compile(
+WCS_KEYWORD = re.compile(
     r"^(WCSAXES|CTYPE\d+|CUNIT\d+|CRPIX\d+|CRVAL\d+|CDELT\d+|CROTA\d+|CD\d+_\d+|PC\d+_\d+|PV\d+_\d+|PS\d+_\d+"
     r"|CQDIS\d+|CQERR\d+|DQ\d+(\..+)?|LONPOLE|LATPOLE|RADESYS|EQUINOX|EPOCH|WCSNAME|CRDER\d+|CSYER\d+"
     r"|A_ORDER|B_ORDER|AP_ORDER|BP_ORDER|A_DMAX|B_DMAX|A_\d+_\d+|B_\d+_\d+|AP_\d+_\d+|BP_\d+_\d+)[A-Z]?$"
@@ -93,7 +86,7 @@ _LOOKUP_KEYWORD = re.compile(r"^(CPDIS\d|CPERR\d|DP\d\..+|D2IMDIS\d|D2IMERR\d|D2
 LOOKUP_TABLES = ("cpdis1", "cpdis2", "det2im1", "det2im2")  # WCS attributes; (x, y) pairs by the axis they correct
 
 # Digitized Sky Survey plate-solution keywords (astropy builds the WCS from them when present).
-_DSS_KEYWORD = re.compile(r"^(AMDX\d+|AMDY\d+|PLTRA[HMS]|PLTDEC(SN|D|M|S)|PLTSCALE|[XY]PIXELSZ|PPO\d+|CNPIX\d)$")
+DSS_KEYWORD = re.compile(r"^(AMDX\d+|AMDY\d+|PLTRA[HMS]|PLTDEC(SN|D|M|S)|PLTSCALE|[XY]PIXELSZ|PPO\d+|CNPIX\d)$")
 _DSS_REQUIRED = (
     "PLTRAH", "PLTRAM", "PLTRAS", "PLTDECSN", "PLTDECD", "PLTDECM", "PLTDECS", "PLTSCALE",
     "XPIXELSZ", "YPIXELSZ", "CNPIX1", "CNPIX2", "PPO3", "PPO6",
@@ -222,7 +215,7 @@ def read_header(path: Path, hdu: int | str | None = None) -> fits.Header:
     with opened(path, lazy_load_hdus=True) as hdul:
         header = _described(hdul, _image_hdu(hdul, hdu))
         wcs = wcs_from_header(header, hdul if lookup_keywords(header) else None)
-    return _header_with(header, wcs, _unit_from_header(header))
+    return _header_with(header, wcs, unit_from_header(header))
 
 
 def extension_name(item: Any) -> str:
@@ -235,7 +228,7 @@ def _described(hdul: fits.HDUList, item: Any) -> fits.Header:
     header = item.header.copy()
     header.extend(inherited(header, hdul[0].header if item is not hdul[0] else None).cards)
     kept = {"EXTNAME", "EXTVER"} if extension_name(item) else set()
-    for keyword in _STORAGE_KEYWORDS:
+    for keyword in STORAGE_KEYWORDS:
         if keyword not in kept:
             header.remove(keyword, ignore_missing=True)
     return header
@@ -331,7 +324,7 @@ def update_header(path: Path, hdu: int | str | None, change: Callable[[fits.Head
 
 def _take_cards(header: fits.Header, edited: fits.Header) -> None:
     """Give ``header`` the cards of ``edited``, except those that describe the stored array (see `update_header`)."""
-    fixed = set(_STORAGE_KEYWORDS) | {"HISTORY", "COMMENT", "XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"}
+    fixed = set(STORAGE_KEYWORDS) | {"HISTORY", "COMMENT", "XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"}
     wanted: dict[str, list[fits.Card]] = {}
     for card in edited.cards:
         if card.keyword and card.keyword not in fixed:
@@ -395,7 +388,7 @@ def _safe_wcs_header(header: fits.Header) -> fits.Header:
     """
     if all(keyword in header for keyword in _DSS_REQUIRED):
         return header
-    present = [key for key in header if _DSS_KEYWORD.match(key)]
+    present = [key for key in header if DSS_KEYWORD.match(key)]
     if not present:
         return header
     logger.warning("incomplete DSS plate solution in header; ignoring its keywords for the WCS")
@@ -425,12 +418,12 @@ def two_axes(header: fits.Header, plane: float = 1.0) -> fits.Header:
             flat.remove(key, remove_all=True)
         return flat
     matrix = axis_matrix(header)
-    centres = [_number(header, f"CRPIX{axis}", 0.0) for axis in range(3, len(matrix) + 1)]
+    centres = [header_number(header, f"CRPIX{axis}", 0.0) for axis in range(3, len(matrix) + 1)]
     places = np.array([plane] + [1.0] * (len(matrix) - 3)) - centres
     moved = matrix[:2, 2:] @ places
     if moved.any() and np.linalg.det(matrix[:2, :2]):
         for axis, shift in enumerate(np.linalg.solve(matrix[:2, :2], moved), start=1):
-            flat[f"CRPIX{axis}"] = _number(header, f"CRPIX{axis}", 0.0) - float(shift)
+            flat[f"CRPIX{axis}"] = header_number(header, f"CRPIX{axis}", 0.0) - float(shift)
     for key in [key for key in dict.fromkeys(flat) if last_axis(key) > 2]:
         flat.remove(key, remove_all=True)
     for key in [key for key in flat if re.fullmatch(r"WCSAXES[A-Z]?", key)]:
@@ -457,14 +450,14 @@ def axis_matrix(header: fits.Header) -> npt.NDArray[np.float64]:
 
     def row(axis: int) -> list[float]:
         if any(f"CD{axis}_{j}" in header for j in axes):
-            return [_number(header, f"CD{axis}_{j}", 0.0) for j in axes]
-        step = _number(header, f"CDELT{axis}", 1.0)
-        return [step * _number(header, f"PC{axis}_{j}", float(axis == j)) for j in axes]
+            return [header_number(header, f"CD{axis}_{j}", 0.0) for j in axes]
+        step = header_number(header, f"CDELT{axis}", 1.0)
+        return [step * header_number(header, f"PC{axis}_{j}", float(axis == j)) for j in axes]
 
     return np.array([row(axis) for axis in axes])
 
 
-def _number(header: fits.Header, key: str, default: float) -> float:
+def header_number(header: fits.Header, key: str, default: float) -> float:
     """Return the number in the keyword ``key``, or ``default`` when there is none."""
     value = header.get(key, default)
     return float(value) if isinstance(value, (int, float)) else default
@@ -472,7 +465,7 @@ def _number(header: fits.Header, key: str, default: float) -> float:
 
 def is_wcs_keyword(key: str) -> bool:
     """Return True if ``key`` belongs to a WCS: standard, SIP, DSS plate solution or lookup-table distortion."""
-    return bool(_WCS_KEYWORD.match(key) or _DSS_KEYWORD.match(key) or _LOOKUP_KEYWORD.match(key))
+    return bool(WCS_KEYWORD.match(key) or DSS_KEYWORD.match(key) or _LOOKUP_KEYWORD.match(key))
 
 
 def has_lookup_tables(wcs: WCS | None) -> bool:
@@ -553,7 +546,7 @@ def load(path: Path, hdu: int | str | None = None, lines: slice | None = None) -
         if lines is None and (unc_hdu := extension_of(hdul, image, UNCERTAINTY_EXTENSION)) is not None:
             kind = _UNCERTAINTY_TYPES.get(unc_hdu.header.get("UTYPE", ""), StdDevUncertainty)
             uncertainty = kind(read_pixels(path, unc_hdu))
-        unit = _unit_from_header(header)
+        unit = unit_from_header(header)
         logger.debug("loaded %s (HDU %d, dtype %s, unit %s)", path, hdul.index(image), data.dtype, unit)
         return CCDData(data, unit=unit, meta=header, wcs=wcs, mask=mask, uncertainty=uncertainty)
 
@@ -587,7 +580,7 @@ def extension_of(hdul: fits.HDUList, image: Any, name: str, warn: bool = True) -
     return mine[0] if mine else None
 
 
-def _unit_from_header(header: fits.Header) -> u.UnitBase:
+def unit_from_header(header: fits.Header) -> u.UnitBase:
     """Return the unit in ``BUNIT``, or ADU when it is missing or unreadable."""
     bunit = header.get("BUNIT")
     if not bunit:
@@ -612,7 +605,7 @@ def _header_with(header: fits.Header, wcs: WCS | None, unit: u.UnitBase) -> fits
         # keywords next to new ones crashes astropy's wcslib on reading.
         cards = _wcs_cards(wcs)
         further = further_axes(header, "CDELT{0}" if "CDELT1" in cards else "CD{0}_{0}")
-        for keyword in [key for key in header if _WCS_KEYWORD.match(key) or _DSS_KEYWORD.match(key)]:
+        for keyword in [key for key in header if WCS_KEYWORD.match(key) or DSS_KEYWORD.match(key)]:
             header.remove(keyword, ignore_missing=True, remove_all=True)
         header.update(cards)
         header.update(further)
@@ -660,7 +653,7 @@ def _polynomial_in_degrees(cards: fits.Header) -> bool:
 
     Return False, with ``cards`` as they were, when it has other terms than astropy writes for such a plate.
     """
-    steps, scaled = {str(axis): _number(cards, f"CDELT{axis}", 1.0) for axis in (1, 2)}, {}
+    steps, scaled = {str(axis): header_number(cards, f"CDELT{axis}", 1.0) for axis in (1, 2)}, {}
     for key in [key for key in cards if re.match(r"DQ\d", key)]:
         value = cards[key]
         if term := re.fullmatch(r"DQ[12]\.AUX\.[12]\.COEFF\.([12])", key):  # what goes into the polynomial
@@ -791,7 +784,7 @@ def stored(ccd: CCDData, path: Path, dtype: npt.DTypeLike | None = None) -> tupl
     # The smallest type is chosen so that everything fits.
     pixels = data.astype(target) if dtype is None else in_type(data, target, path)
     header = full_header(ccd)
-    for keyword in _STORAGE_KEYWORDS:
+    for keyword in STORAGE_KEYWORDS:
         header.remove(keyword, ignore_missing=True)
     logger.debug("%s: the pixels are written as %s", path, target)
     return pixels, header

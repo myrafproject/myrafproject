@@ -1,6 +1,7 @@
 """config: the singleton, settings (v3 files and structure) and observatories."""
 
 import json
+import logging
 import math
 import platform
 import re
@@ -22,6 +23,7 @@ from myraflib.fits import Fits
 from myraflib.utils import Fixer
 
 
+WORKER_COUNT = Config.worker_count  # the real one: conftest replaces it for the tests
 LA_PALMA = EarthLocation.from_geodetic(-17.8792 * u.deg, 28.7583 * u.deg, 2327 * u.m)
 SITES = ["Roque de los Muchachos", "lapalma", "TUG"]
 
@@ -416,3 +418,22 @@ def test_default_is_not_the_stored_value() -> None:
     assert config.default("operations.photometry.apertures") == [3.0]  # a copy
     with pytest.raises(ValueError, match="key"):
         config.default("operations.nothing")
+
+
+# ----- workers -------------------------------------------------------------------------
+
+
+def test_worker_count(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setattr(Config, "worker_count", WORKER_COUNT)
+    assert config.worker_count(3) == 3
+    monkeypatch.setattr(config_module.os, "cpu_count", lambda: 8)
+    assert config.worker_count(0) == 4 and config.worker_count() == 4  # the setting's default is 0: half the CPUs
+    config.set("workers", 2)
+    assert config.worker_count() == 2 and config.worker_count(0) == 4
+    monkeypatch.setattr(config_module.os, "cpu_count", lambda: None)
+    assert config.worker_count(0) == 1
+    monkeypatch.setattr(config, "_told", set())
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    with caplog.at_level(logging.INFO, logger="myraflib.config"):
+        assert config.worker_count(6) == 1 and config.worker_count(6) == 1
+    assert caplog.text.count("running as a frozen app") == 1

@@ -14,7 +14,7 @@ from astropy.io import fits
 from astropy.table import QTable
 
 import myrafcli
-from myraflib import _calibration, _convert, _detection, _geometry, _photometry, _timing, protocol, utils
+from myraflib import _detection, _timing, choices, protocol, utils
 from myraflib.errors import Advice, DisplayError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
@@ -86,27 +86,10 @@ def test_every_shared_method_and_batch_method_has_a_command() -> None:
     assert not missing, f"no command for: {', '.join(sorted(missing))}"
 
 
-def test_choices_match_the_library() -> None:
-    assert _complete.OPERATORS == utils.OPERATORS
-    assert _complete.INTERPOLANTS == utils.INTERPOLANTS
-    assert _complete.BOUNDARIES == utils.BOUNDARIES
-    assert _complete.BIN_METHODS == _geometry.BIN_METHODS
-    assert _complete.ALIGN_METHODS == _geometry.ALIGN_METHODS
-    assert _complete.COMBINE_METHODS == _calibration.COMBINE_METHODS
-    assert _complete.REJECTIONS == _calibration.REJECTIONS
-    assert _complete.SCALINGS == _calibration.SCALINGS
-    assert set(_complete.COMBINE_KINDS) == set(_calibration.PRESETS)
-    assert _complete.CENTER_ALGORITHMS == _photometry.CENTER_ALGORITHMS
-    assert _complete.SKY_ALGORITHMS == _photometry.SKY_ALGORITHMS
-    assert _complete.BACKENDS == (_photometry.METHOD,)
-    assert _complete.AIRMASS_TYPES == _timing.AIRMASS_TYPES
-    assert _complete.FILE_KINDS == tuple(_convert.KINDS)
-
-
 def test_help_of_combine_gives_the_library_s_defaults(capsys: pytest.CaptureFixture[str]) -> None:
     text = " ".join(run(capsys, "combine", "--help")[1].split())
-    for option, default in (("--exposure-key KEY", _calibration.COMBINE["exposure"]),
-                            ("--minreplace VALUE", f"{_calibration.MINREPLACE:g}")):
+    for option, default in (("--exposure-key KEY", choices.COMBINE_OPTIONS["exposure"]),
+                            ("--minreplace VALUE", f"{choices.MINREPLACE:g}")):
         assert re.search(rf"{option} [^()]*\(default: {default}\)", text), option
 
 
@@ -796,7 +779,7 @@ def test_from_video_and_cube(capsys: pytest.CaptureFixture[str], caplog: pytest.
     assert fits.getheader(tmp_path / "t" / "stack_00001.fits")["DATE-OBS"] == "2020-05-31T00:00:00.500"
 
 
-@pytest.mark.parametrize(("kind", "ending"), _convert.KINDS.items())
+@pytest.mark.parametrize(("kind", "ending"), choices.FILE_KINDS.items())
 def test_convert(capsys: pytest.CaptureFixture[str], two_files: list[Path], tmp_path: Path, kind: str,
                  ending: str) -> None:
     output = tmp_path / "new" / "all"
@@ -817,7 +800,7 @@ def test_convert_there_and_back(capsys: pytest.CaptureFixture[str], two_files: l
     pattern = str(two_files[0].parent / "*.fits")
     for kind, reader in (("cube", "from-cube"), ("adv", "from-adv")):
         assert run(capsys, "convert", pattern, "--to", kind, "--output", str(tmp_path / "all"))[0] == 0
-        written = tmp_path / f"all{_convert.KINDS[kind]}"
+        written = tmp_path / f"all{choices.FILE_KINDS[kind]}"
         code, _, err = run(capsys, reader, str(written), "--output-dir", str(tmp_path / kind))
         assert code == 0 and "wrote 2" in err
         for old, new in zip(two_files, sorted((tmp_path / kind).iterdir()), strict=True):

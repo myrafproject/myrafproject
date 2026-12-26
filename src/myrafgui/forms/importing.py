@@ -26,9 +26,11 @@ from myrafgui.forms.base import KEPT, BaseForm, read_number
 from myrafgui.jobs import Job
 from myrafgui.ui.ui_import_form import Ui_ImportForm
 from myrafgui.widgets import FITS_FILES, align_labels
-from myraflib import _readers
-from myraflib._planes import Planes
-from myraflib.fitsarray import FitsArray, frame_names, picture_names
+from myraflib.files import (
+    AdvInfo, Cube, Planes, adv_info, cubes, date_obs, frame_names, is_adv, parse_start, picture_names, planes_of,
+    video_info, video_start,
+)
+from myraflib.fitsarray import FitsArray
 from myraflib.temp import size_text
 from myraflib.utils import Fixer
 
@@ -54,32 +56,32 @@ class Found:
     size: int = 0  # bytes of their pixels
     note: str = ""
     start: str = ""
-    adv: _readers.AdvInfo | None = None  # of a video that is an ADV file
-    cubes: list[_readers.Cube] = field(default_factory=list)
+    adv: AdvInfo | None = None  # of a video that is an ADV file
+    cubes: list[Cube] = field(default_factory=list)
     planes: list[Planes] = field(default_factory=list)  # of each cube: their times, or wavelengths
 
 
 def look_into_video(path: Path) -> Found:
     """Return the number, size and time of a video's frames, as the file states them."""
-    if _readers.is_adv(path):
-        adv = _readers.adv_info(path)
+    if is_adv(path):
+        adv = adv_info(path)
         more = f", and {adv.calibration} for the calibration" if adv.calibration else ""
         return Found(path, adv.frames, adv.frames * adv.width * adv.height * adv.size,
                      f"{adv.frames} frames of {adv.width} × {adv.height}{more}; the file has the time of each",
                      adv.start or "the file does not say when", adv)
-    count, rate, width, height = _readers.video_info(path)
-    start, source = _readers.video_start(path)
+    count, rate, width, height = video_info(path)
+    start, source = video_start(path)
     speed = f"{rate:.4g} per second" if rate else "no frame rate in the file: they will be one day apart"
     return Found(path, max(count, 0), max(count, 0) * width * height, f"{count} frames of {width} × {height}, {speed}",
-                 f"{_readers.date_obs(start)} ({SOURCES.get(source, source)})")
+                 f"{date_obs(start)} ({SOURCES.get(source, source)})")
 
 
 def look_into_cube(path: Path) -> Found:
     """Return the 3-D images of a FITS file."""
-    cubes = _readers.cubes(path)
-    if not cubes:
+    found = cubes(path)
+    if not found:
         raise ValueError("it has no 3-D image")
-    return Found(path, cubes=cubes, planes=[_readers.planes_of(path, cube.hdu) for cube in cubes])
+    return Found(path, cubes=found, planes=[planes_of(path, cube.hdu) for cube in found])
 
 
 class ImportForm(BaseForm):
@@ -224,7 +226,7 @@ class ImportForm(BaseForm):
         ui.cubeNote.setText("\n".join(line for line in said if line))
         self.update_summary()
 
-    def _cube(self) -> _readers.Cube | None:
+    def _cube(self) -> Cube | None:
         found, row = self.found.get(CUBE), self.form.hdu.currentIndex()
         return found.cubes[row] if found is not None and 0 <= row < len(found.cubes) else None
 
@@ -273,12 +275,12 @@ class ImportForm(BaseForm):
             return lambda **options: FitsArray.from_adv(path, calibration, **options), path.name
         if kind == VIDEO:
             text = self.form.start.text().strip()
-            start = _readers.parse_start(Fixer.text_value(text)) if text else None
+            start = parse_start(Fixer.text_value(text)) if text else None
             return lambda **options: FitsArray.from_video(path, start, **options), path.name
         cube = self._cube()
         assert cube is not None  # Run is disabled without one
         text = self.form.cubeStart.text().strip()
-        start = _readers.parse_start(Fixer.text_value(text)) if text else None
+        start = parse_start(Fixer.text_value(text)) if text else None
         text = self.form.cubeStep.text().strip()
         step = read_number(text, "Step") if text else None
         return lambda **options: FitsArray.from_cube(path, cube.hdu, step, start, **options), path.name

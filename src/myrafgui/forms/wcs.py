@@ -10,8 +10,10 @@ from PySide6 import QtWidgets
 from myrafgui.forms.base import BaseForm, Operation, name_entries
 from myrafgui.positions import PositionsBox
 from myrafgui.ui.ui_wcs import Ui_Wcs
-from myraflib._astrometry import SIMBAD_SERVER, parse_coords, simbad_servers
+from myraflib.choices import simbad_servers
+from myraflib.config import SIMBAD_SERVER
 from myraflib.errors import CoordinateError
+from myraflib.positions import parse_coords
 
 PIXELS, SKYS, SIMBAD = range(3)  # the entries of the list, and their pages
 

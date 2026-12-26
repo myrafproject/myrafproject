@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui
 
 from myrafgui import style
 from myrafgui.canvas import CanvasView
-from myraflib import _writing
+from myraflib.files import replacing
 
 FORMATS = {".png": "PNG, keeps every pixel", ".jpg": "JPEG", ".jpeg": "JPEG", ".pdf": "PDF"}  # what the dialog says
 QUALITY = 95  # of a JPEG, in percent
@@ -51,7 +51,7 @@ def side_by_side(pictures: Sequence[tuple[str, QtGui.QPixmap]]) -> QtGui.QPixmap
 
 def write(picture: QtGui.QPixmap, path: Path, title: str) -> None:
     """Write ``picture`` to ``path``, in the format its extension names; raise ``OSError`` when that fails."""
-    with _writing.replacing(path) as new:
+    with replacing(path) as new:
         if path.suffix.lower() == ".pdf":
             _write_pdf(picture, new, title)
         elif not picture.save(str(new), "PNG" if path.suffix.lower() == ".png" else "JPEG",

@@ -46,6 +46,10 @@ nitpick_ignore_regex = [
     ("py:.*", r"(astropy|ccdproc|collections|logging|numpy|pathlib|photutils|threading)(\..*)?"),
     # what ``Fits.timing`` returns: its docstring tells what is in it
     ("py:class", r"myraflib\._timing\.Timing"),
+    # the ways to give a position, which the docstring of ``parse_coords`` tells
+    ("py:class", r"myraflib\._astrometry\.CoordInput"),
+    # in ``tables``, which imports them for type checkers only
+    ("py:class", r"Path|QTable|Timing"),
 ]
 
 

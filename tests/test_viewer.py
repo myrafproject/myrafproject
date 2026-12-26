@@ -26,6 +26,7 @@ from myrafgui.viewer import FrameCache, Viewer  # noqa: E402
 from myrafgui.widgets import ElidedLabel  # noqa: E402
 from myraflib.config import config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
+from myraflib.positions import celestial_wcs  # noqa: E402
 
 
 @pytest.fixture
@@ -381,9 +382,9 @@ def test_unreadable_and_empty(qtbot: Any, tmp_path: Path) -> None:
 
 
 def test_celestial_wcs() -> None:
-    assert viewer.celestial_wcs(fits.Header({"NAXIS": 2})) is None
-    assert viewer.celestial_wcs(Fits.sample().pure_header()) is not None
-    assert viewer.celestial_wcs(fits.Header({"CTYPE1": "nonsense", "NAXIS": "x"})) is None
+    assert celestial_wcs(fits.Header({"NAXIS": 2})) is None
+    assert celestial_wcs(Fits.sample().pure_header()) is not None
+    assert celestial_wcs(fits.Header({"CTYPE1": "nonsense", "NAXIS": "x"})) is None
 
 
 @pytest.mark.parametrize(("axes", "keywords", "wcs"), [

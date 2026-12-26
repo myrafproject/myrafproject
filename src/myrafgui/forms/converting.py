@@ -17,8 +17,9 @@ from myrafgui import style
 from myrafgui.forms.base import BaseForm, Operation, name_entries, read_number
 from myrafgui.ui.ui_convert import Ui_Convert
 from myrafgui.widgets import FITS_FILES
-from myraflib import _convert
-from myraflib.fitsarray import FitsArray, single_names
+from myraflib.choices import FILE_KINDS, MOVIE_KINDS
+from myraflib.files import single_names
+from myraflib.fitsarray import FitsArray
 
 NOTES = {
     "single": "each image of a file with several gets a file of its own, such as mosaic_2.fits",
@@ -41,7 +42,7 @@ class ConvertForm(BaseForm):
         self.form = Ui_Convert()
         self.form.setupUi(self.ui.body)
         style.set_role(self.form.note, "dim")
-        name_entries(self.form.kind, tuple(_convert.KINDS))
+        name_entries(self.form.kind, tuple(FILE_KINDS))
         self.form.kind.currentIndexChanged.connect(lambda row: self._show_kind())
         self._show_kind()
 
@@ -59,10 +60,10 @@ class ConvertForm(BaseForm):
         self.one_file = kind != "single"
         self.file_kind, self.file_filter = kind, FILTERS.get(kind, FITS_FILES)
         self.ui.folderLabel.setText("Save as" if self.one_file else "Save to")
-        self.ui.folder.setPlaceholderText(f"e.g. night{_convert.KINDS[kind]} (next to the images)" if self.one_file
+        self.ui.folder.setPlaceholderText(f"e.g. night{FILE_KINDS[kind]} (next to the images)" if self.one_file
                                           else "a folder for the new files")
         for widget in (self.form.fps, self.form.low, self.form.high):
-            widget.setEnabled(kind in _convert.MOVIES)
+            widget.setEnabled(kind in MOVIE_KINDS)
         self.form.note.setText(NOTES[kind])
 
     # ----- running ------------------------------------------------------------
@@ -79,7 +80,7 @@ class ConvertForm(BaseForm):
             options["overwrite"] = self.file().exists()
         elif self.folder() is None:
             raise ValueError("choose a folder for the new files in \"Save to\"")
-        if kind in _convert.MOVIES:
+        if kind in MOVIE_KINDS:
             options["fps"] = self.form.fps.value()
             low, high = (line.text().strip() for line in (self.form.low, self.form.high))
             if low or high:

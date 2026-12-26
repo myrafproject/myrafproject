@@ -6,7 +6,7 @@ import argparse
 from typing import Any
 
 from myrafcli import _common
-from myrafcli._complete import ALIGN_METHODS, BIN_METHODS
+from myraflib.choices import ALIGN_METHODS, BIN_METHODS
 
 
 def register(subparsers: Any) -> None:

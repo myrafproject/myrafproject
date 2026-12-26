@@ -20,7 +20,7 @@ from pyvo.dal.exceptions import DALFormatError, DALQueryError, DALServiceError
 
 from myraflib import _astrometry as A
 from myraflib import _worker, temp
-from myraflib.config import config
+from myraflib.config import SIMBAD_SERVER, config
 from myraflib.errors import ApiKeyError, CoordinateError, NotSolvedError, ShapeMismatchError, SimbadError, SolveError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
@@ -49,7 +49,7 @@ def _solved_header() -> fits.Header:
 def plain() -> Fits:
     """sample.fits without any WCS."""
     header = Fits.sample().pure_header()
-    for key in [k for k in header if A._storage._WCS_KEYWORD.match(k) or A._storage._DSS_KEYWORD.match(k)]:
+    for key in [k for k in header if A._storage.WCS_KEYWORD.match(k) or A._storage.DSS_KEYWORD.match(k)]:
         header.remove(key, remove_all=True)
     return Fits.from_data_header(Fits.sample().data(), header)
 
@@ -352,7 +352,7 @@ def asked() -> Iterator[list[str]]:
 def test_the_server_is_the_argument_or_the_setting(sample: Fits, asked: list[str]) -> None:
     images = FitsArray([sample, sample])
     sample.map_to_sky()
-    config.set(A.SIMBAD_SERVER, MIRROR)
+    config.set(SIMBAD_SERVER, MIRROR)
     sample.map_to_sky()
     sample.map_to_sky("simbad.harvard.edu")
     assert asked == ["simbad.cds.unistra.fr", MIRROR, "simbad.harvard.edu"]
@@ -360,11 +360,11 @@ def test_the_server_is_the_argument_or_the_setting(sample: Fits, asked: list[str
     images.map_to_sky()
     images.map_to_sky(server="simbad.harvard.edu")
     assert asked == [MIRROR] * 2 + ["simbad.harvard.edu"] * 2
-    assert config.get(A.SIMBAD_SERVER) == MIRROR  # an argument is not stored
+    assert config.get(SIMBAD_SERVER) == MIRROR  # an argument is not stored
 
 
 def test_the_default_server_is_the_first_of_astroquery_s() -> None:
-    assert A.simbad_servers()[0] == config.default(A.SIMBAD_SERVER) == "simbad.cds.unistra.fr"
+    assert A.simbad_servers()[0] == config.default(SIMBAD_SERVER) == "simbad.cds.unistra.fr"
     assert MIRROR in A.simbad_servers()
 
 
@@ -372,7 +372,7 @@ def test_an_unknown_server_is_refused(sample: Fits, asked: list[str]) -> None:
     for images in (sample, FitsArray([sample])):
         with pytest.raises(ValueError, match="server='simbad.example.org' is not valid; use one of 'simbad.cds"):
             images.map_to_sky("simbad.example.org")
-    config.set(A.SIMBAD_SERVER, "simbad.example.org")
+    config.set(SIMBAD_SERVER, "simbad.example.org")
     with pytest.raises(ValueError, match="edit.wcs.simbad_server='simbad.example.org' is not valid"):
         sample.map_to_sky()
     assert not asked
@@ -418,7 +418,7 @@ def test_the_server_reaches_the_workers(tmp_path: Path, monkeypatch: pytest.Monk
     images = FitsArray.from_paths([Fits.sample().save(tmp_path / f"{name}.fits").path for name in "ab"], workers=2)
     try:
         assert images.map_to_sky("simbad.harvard.edu")["name"].tolist() == ["simbad.harvard.edu"] * 2
-        config.set(A.SIMBAD_SERVER, MIRROR)  # read here: the workers do not see the settings of the tests
+        config.set(SIMBAD_SERVER, MIRROR)  # read here: the workers do not see the settings of the tests
         assert images.map_to_sky()["name"].tolist() == [MIRROR] * 2
     finally:
         _worker.pool.stop()

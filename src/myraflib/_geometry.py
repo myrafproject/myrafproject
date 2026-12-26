@@ -31,13 +31,12 @@ from scipy.signal import convolve2d
 from myraflib import _detection, _interp, _matching, _sky
 from myraflib._ccd import ccd_like, std_of
 from myraflib._storage import INTEGER_TYPES, LOOKUP_TABLES
+from myraflib.choices import ALIGN_METHODS, BIN_METHODS
 from myraflib.errors import Advice, MatchError, MYRafError
 from myraflib.utils import Checker
 
 logger = logging.getLogger(__name__)
 
-BIN_METHODS = ("average", "sum")
-ALIGN_METHODS = ("stars", "wcs")
 
 # Fast path: scipy spline order for each interpolant it can do.
 _SPLINE_ORDER: dict[str, Literal[0, 1, 3]] = {"nearest": 0, "linear": 1, "spline3": 3}

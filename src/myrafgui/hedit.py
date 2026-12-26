@@ -40,7 +40,6 @@ from myrafgui.forms.base import ToolWindow
 from myrafgui.jobs import Reporter, for_each
 from myrafgui.ui.ui_hedit import Ui_Hedit
 from myrafgui.widgets import JobDialog
-from myraflib._storage import STORAGE_KEYWORDS
 from myraflib.fits import Fits
 from myraflib.utils import Checker, Fixer
 
@@ -190,7 +189,7 @@ class HeditWindow(ToolWindow):
         if not self.key():
             return ""
         try:
-            Checker.editable_keyword(self.key(), STORAGE_KEYWORDS)
+            Checker.editable_keyword(self.key())
         except ValueError as exc:
             return str(exc)
         return ""

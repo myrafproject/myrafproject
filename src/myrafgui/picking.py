@@ -30,8 +30,7 @@ from astropy.wcs import WCS
 from ginga.canvas.CanvasObject import CanvasObjectBase
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from myraflib import _sky
-from myraflib._photometry import nearest_star
+from myraflib.positions import nearest_star, to_sky
 
 if TYPE_CHECKING:
     from myrafgui.forms.base import BaseForm
@@ -581,5 +580,5 @@ def sky_columns(wcs: WCS | None, points: Sequence[Point]) -> tuple[npt.NDArray[n
     if wcs is None or not points:
         empty = np.full(len(points), np.nan)
         return empty, empty.copy()
-    sky = _sky.to_sky(wcs, *np.asarray(points, dtype=np.float64).T)
+    sky = to_sky(wcs, *np.asarray(points, dtype=np.float64).T)
     return np.atleast_1d(sky.ra.deg), np.atleast_1d(sky.dec.deg)

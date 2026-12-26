@@ -29,18 +29,15 @@ from astropy.time import Time
 
 from myraflib import _adv, _extensions, _planes, _plotting, _storage, _timing, _writing
 from myraflib._version import __version__
+from myraflib.choices import FILE_KINDS, FITS_ENDINGS, FITS_KINDS, PACKED_ENDINGS
 from myraflib.errors import HeaderKeyError
-from myraflib.utils import FITS_ENDINGS, PACKED_ENDINGS, Checker
+from myraflib.utils import STORAGE_KEYWORDS, Checker
 
 if TYPE_CHECKING:
     from myraflib.fits import Fits
 
 logger = logging.getLogger(__name__)
 
-KINDS = {"single": ".fits", "multi": ".fits", "cube": ".fits", "mp4": ".mp4", "gif": ".gif", "adv": ".adv"}
-"""The kinds of files, with the usual ending of each."""
-FITS_KINDS = ("single", "multi", "cube")
-MOVIES = ("mp4", "gif")
 FPS = 10.0
 PASSES = {"cube": 2, "adv": 2}  # how often ``write`` goes through all images; once for the other kinds
 _IS_FITS = re.compile(f"({'|'.join(FITS_ENDINGS)})({'|'.join(PACKED_ENDINGS)})?$".replace(".", r"\."), re.IGNORECASE)
@@ -49,9 +46,9 @@ _OTHER_ENDINGS = (".mp4", ".gif", ".adv", ".avi", ".mov", ".mkv", ".png", ".jpg"
 Step = Callable[[], None]  # called for each image: it reports the progress, and raises when the user cancels
 
 
-def target(path: str | Path, kind: str) -> Path:
+def output_file(path: str | Path, kind: str) -> Path:
     """Return the file to write for ``kind``: a name without an ending gets the usual one, a wrong one is refused."""
-    file, usual = Path(path), KINDS[kind]
+    file, usual = Path(path), FILE_KINDS[kind]
     if file.is_dir():
         raise ValueError(f"{file} is a folder: give the name of the file to write")
     is_fits = _IS_FITS.search(file.name) is not None
@@ -64,7 +61,7 @@ def target(path: str | Path, kind: str) -> Path:
 
 def write(kind: str, file: Path, images: Sequence[Fits], names: Sequence[str], step: Step, overwrite: bool = False,
           dtype: npt.DTypeLike | None = None, limits: tuple[float, float] | None = None, fps: float = FPS) -> None:
-    """Write ``images`` to one ``file`` of the ``kind``, any of :data:`KINDS` but ``single``.
+    """Write ``images`` to one ``file`` of the ``kind``, any of :data:`choices.FILE_KINDS` but ``single``.
 
     ``names`` are the names of the files with one image each. ``step`` is called for each image, and for
     some kinds twice (:data:`PASSES`).
@@ -205,7 +202,7 @@ def _write_cube(new: Path, images: Sequence[Fits], names: Sequence[str], step: S
     for image in images:
         step()
         whole = image.pure_header()
-        for key in _storage.STORAGE_KEYWORDS:
+        for key in STORAGE_KEYWORDS:
             whole.remove(key, ignore_missing=True)
         if distorted := _storage.lookup_keywords(whole):
             tables += 1
@@ -284,8 +281,8 @@ def _place(header: fits.Header) -> _Place | None:
     matrix = _storage.axis_matrix(header)
     if not (name or unit) or len(matrix) != 3:
         return None
-    value = _storage._number(header, "CRVAL3", 0.0)
-    return _Place(name, unit, value + float(matrix[2, 2]) * (1 - _storage._number(header, "CRPIX3", 0.0)))
+    value = _storage.header_number(header, "CRVAL3", 0.0)
+    return _Place(name, unit, value + float(matrix[2, 2]) * (1 - _storage.header_number(header, "CRPIX3", 0.0)))
 
 
 def _third_axis(header: fits.Header, places: Sequence[_Place | None], times: Sequence[Time | None],
@@ -312,7 +309,7 @@ def _third_axis(header: fits.Header, places: Sequence[_Place | None], times: Seq
             zero = _planes.reference_time(header, scale)  # it may count from another time already
             if zero is None:
                 zero, axes["DATEREF"] = known[0], (_planes.text(known[0], scale), _planes.ZERO_TIME)
-            offset = _storage._number(header, "TIMEOFFS", 0.0)
+            offset = _storage.header_number(header, "TIMEOFFS", 0.0)
             return axes | {"CRVAL3": float((known[0] - zero).to_value(u.s)) - offset}
     return {}
 
@@ -434,7 +431,7 @@ def _write_adv(new: Path, images: Sequence[Fits], step: Step) -> None:
     for image in images:
         step()
         header = image.pure_header()
-        for key in _storage.STORAGE_KEYWORDS:
+        for key in STORAGE_KEYWORDS:
             header.remove(key, ignore_missing=True)
         headers.add(header)
         times.append(_exposure_of(header))

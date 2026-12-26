@@ -28,9 +28,9 @@ from myrafgui.forms.base import ToolWindow, field_value, set_field
 from myrafgui.forms.geometry import INTERPOLANT, MATCH_IRAF, ResamplingBox
 from myrafgui.ui.ui_settings import Ui_Settings
 from myrafgui.widgets import NoWheel, align_labels, hide_text
-from myraflib import _worker, temp
-from myraflib._astrometry import SIMBAD_SERVER, simbad_servers
-from myraflib.config import SETTINGS_FILE, config
+from myraflib import temp
+from myraflib.choices import simbad_servers
+from myraflib.config import SETTINGS_FILE, SIMBAD_SERVER, config
 from myraflib.utils import API_KEY_HELP
 
 if TYPE_CHECKING:
@@ -87,7 +87,7 @@ class SettingsWindow(ToolWindow):
             for value, text in choices.items():
                 box.addItem(text, value)
         ui.workers.setMaximum(cpus)
-        ui.workers.setSpecialValueText(f"automatic ({_worker.worker_count(0)} of {cpus} CPUs)")
+        ui.workers.setSpecialValueText(f"automatic ({config.worker_count(0)} of {cpus} CPUs)")
         self.resampling = ResamplingBox(self)
         ui.resamplingRow.addWidget(self.resampling)
         align_labels(ui.fieldsLayout, self.resampling.ui.resamplingLayout)

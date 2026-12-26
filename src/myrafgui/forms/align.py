@@ -11,7 +11,7 @@ from myrafgui.forms.base import BaseForm, Operation, name_entries
 from myrafgui.forms.geometry import SHARED, ResamplingBox
 from myrafgui.ui.ui_align import Ui_Align
 from myrafgui.widgets import align_labels
-from myraflib._geometry import ALIGN_METHODS
+from myraflib.choices import ALIGN_METHODS
 from myraflib.fits import Fits
 
 

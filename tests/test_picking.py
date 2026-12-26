@@ -21,8 +21,8 @@ from myrafgui.forms.statistics import StatisticsForm  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.picking import MarkPicker, RectanglePicker  # noqa: E402
 from myrafgui.positions import parse_positions, table_points  # noqa: E402
-from myrafgui.viewer import Viewer, celestial_wcs  # noqa: E402
-from myraflib._photometry import nearest_star  # noqa: E402
+from myrafgui.viewer import Viewer  # noqa: E402
+from myraflib.positions import celestial_wcs, nearest_star  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 
 LEFT, RIGHT = QtCore.Qt.MouseButton.LeftButton, QtCore.Qt.MouseButton.RightButton

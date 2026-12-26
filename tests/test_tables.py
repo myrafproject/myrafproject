@@ -5,11 +5,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 from astropy import units as u
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.table import QTable
 from astropy.time import Time
 
-from myraflib.tables import json_value, moved_positions, origin_note, plain_table, position_columns, read_table
+from myraflib import Fits
+from myraflib.tables import (
+    json_value, moved_positions, origin_note, plain_table, position_columns, read_table, timing_table,
+)
 
 
 def test_plain_table() -> None:
@@ -95,3 +98,14 @@ def test_read_table_falls_back_to_ascii(tmp_path: Path, monkeypatch: pytest.Monk
     assert read_table("~/stars.dat")["x"].tolist() == [1, 3]
     with pytest.raises(FileNotFoundError, match="no such file: .*nothing.csv"):
         read_table(tmp_path / "nothing.csv")
+
+
+def test_timing_table_has_the_keywords_that_set_timing_writes() -> None:
+    values = Fits.sample().timing(target=SkyCoord(85.25, -2.45, unit="deg"),
+                                  location=EarthLocation.from_geodetic(150 * u.deg, 0 * u.deg, 2500 * u.m))
+    own, iraf = timing_table(["a", "b"], [values, values]), timing_table(["a"], [values], iraf_keys=True)
+    assert own.colnames == ["image", "MY-JD", "MY-HJD", "MY-BJD", "MY-ARMSS", "altitude"]
+    assert iraf.colnames == ["image", "JD", "HJD", "MY-BJD", "AIRMASS", "altitude"]
+    for table in (own, iraf):
+        assert list(table[0])[1:] == [values.jd, values.hjd, values.bjd, values.airmass, values.altitude]
+    assert own["image"].tolist() == ["a", "b"]

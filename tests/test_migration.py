@@ -15,7 +15,8 @@ import numpy as np
 import pytest
 
 import myraflib
-from myraflib import _astrometry, _calibration, _timing, errors
+from myraflib import _astrometry, _calibration, errors
+from myraflib.choices import TIMING_KEYS
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
 from myrafcli import build_parser, completion
@@ -140,7 +141,7 @@ def test_header_keywords() -> None:
     table = next(table for table in tables() if table[0][-1] == "What it says")
     new = [key for row in table[1:] for key in literals(row[1])]
     assert new == [_calibration.ZERO_KEY, _calibration.DARK_KEY, _calibration.FLAT_KEY,
-                   _timing.KEYS["hjd"], _timing.KEYS["bjd"], _timing.KEYS["airmass"], "DATE-OBS", "EXPTIME"]
+                   TIMING_KEYS["hjd"], TIMING_KEYS["bjd"], TIMING_KEYS["airmass"], "DATE-OBS", "EXPTIME"]
 
 
 def test_a_correction_of_version_3_is_seen_after_copying_its_keyword(names: dict[str, Any]) -> None:

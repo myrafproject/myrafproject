@@ -15,7 +15,7 @@ from astropy.io import fits
 from astropy.table import MaskedColumn, QTable
 
 import myraflib
-from myraflib import _calibration, _timing
+from myraflib import _calibration, _timing, choices
 from myraflib.errors import FileFormatError, HeaderKeyError, OverwriteError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray, replace_files
@@ -318,7 +318,7 @@ def test_combine_and_presets(files: list[Path], tmp_path: Path) -> None:
     assert plain.history()[-1].startswith("combine(images=") and "method='average'" in plain.history()[-1]
     zero = images.zero_combine(tmp_path / "zero.fits")
     np.testing.assert_array_equal(zero.data(), _calibration.combine(
-        [image.ccd() for image in images], **_calibration.PRESETS["zero"]).data)
+        [image.ccd() for image in images], **choices.COMBINE_PRESETS["zero"]).data)
     assert zero.history()[-1].startswith("zero_combine(")
     dark = images.dark_combine(tmp_path / "dark.fits", reject="none")
     assert "reject='none'" in dark.history()[-1] and "scale='exposure'" in dark.history()[-1]
@@ -387,8 +387,8 @@ def test_background_and_timing_lists(small_header: fits.Header) -> None:
     values = images.timing(target=target, location=(40.0, 30.0, 100.0))
     assert len(values) == 2 and values[0].jd == values[1].jd
     written = images.set_timing(target=target, location=(40.0, 30.0, 100.0)).shift_time(30 * u.s)
-    assert written[0].pure_header()[_timing.KEYS["jd"]] == values[0].jd
-    assert _timing.KEYS["time"] in written.header()["key"].tolist()
+    assert written[0].pure_header()[choices.TIMING_KEYS["jd"]] == values[0].jd
+    assert choices.TIMING_KEYS["time"] in written.header()["key"].tolist()
 
 
 @pytest.fixture
@@ -636,9 +636,9 @@ def test_checker_length_unique_and_keywords() -> None:
     Checker.unique("names", ["a", "b"])
     with pytest.raises(ValueError, match="names repeat: a, b"):
         Checker.unique("names", ["b", "a", "b", "a", "c"])
-    Checker.editable_keyword("OBJECT", ("NAXIS",))
+    Checker.editable_keyword("OBJECT")
     with pytest.raises(ValueError, match="written by save"):
-        Checker.editable_keyword("naxis", ("NAXIS",))
+        Checker.editable_keyword("naxis")
 
 
 def _frames(folder: Path, **headers: dict[str, object]) -> dict[str, Path]:

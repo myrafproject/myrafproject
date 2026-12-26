@@ -25,11 +25,12 @@ from myrafgui.ui.ui_ccdproc import Ui_CCDProc
 from myrafgui.ui.ui_combine import Ui_Combine
 from myrafgui.ui.ui_cosmic_clean import Ui_CosmicClean
 from myrafgui.widgets import align_labels
-from myraflib._calibration import MINREPLACE, PRESETS, SCALINGS, read_kernel
+from myraflib.choices import COMBINE_PRESETS, MINREPLACE, SCALINGS
 from myraflib.config import config
+from myraflib.files import read_kernel
 from myraflib.fits import Fits
 
-KINDS = ("plain", "zero", "dark", "flat")  # PRESETS, as the form lists them
+KINDS = ("plain", "zero", "dark", "flat")  # COMBINE_PRESETS, as the form lists them
 SETTINGS = {"plain": "combine", "zero": "zerocombine", "dark": "darkcombine", "flat": "flatcombine"}  # and IRAF's tasks
 METHODS = ("average", "average", "median", "sum")  # by v3's number: it listed average and mean, which are the same
 CLIPPINGS = ("none", "sigclip", "minmax", "avsigclip")  # by v3's number; the last one is new in v4
@@ -110,7 +111,7 @@ class CombineForm(BaseForm):
         """Fill the fields with the options of the kind chosen."""
         read = read or config.get
         super().load_settings(read)
-        prefix, preset = f"operations.combine.{SETTINGS[self.kind]}", PRESETS[self.kind]
+        prefix, preset = f"operations.combine.{SETTINGS[self.kind]}", COMBINE_PRESETS[self.kind]
         for box, name, names, own in ((self.form.method, "method", METHODS, preset["method"]),
                                       (self.form.reject, "clipping", CLIPPINGS, preset["reject"])):
             number = read(f"{prefix}.{name}")
@@ -169,7 +170,7 @@ class CombineForm(BaseForm):
 
     def _changed(self) -> list[str]:
         """Return the options in use that are not IRAF's for the kind chosen."""
-        own = {**PRESETS[self.kind], "minreplace": MINREPLACE}
+        own = {**COMBINE_PRESETS[self.kind], "minreplace": MINREPLACE}
         return [name for name, value in self.options().items() if value != own[name]]
 
     # ----- running ------------------------------------------------------------

@@ -56,8 +56,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_frozen_logged = False
-
 
 # ----- the worker side ------------------------------------------------------------------
 
@@ -121,27 +119,6 @@ def main() -> None:
 
 
 # ----- the parent side ------------------------------------------------------------------
-
-
-def worker_count(requested: int | None = None) -> int:
-    """Return how many workers a batch may use: ``requested``, else the ``workers`` setting (0: half the CPUs).
-
-    A frozen app (``sys.frozen``) always uses 1: ``sys.executable`` is the app
-    there, so starting workers would start copies of the app.
-    """
-    global _frozen_logged
-    if getattr(sys, "frozen", False):
-        if not _frozen_logged:
-            logger.info("running as a frozen app: batches run in this process, without workers")
-            _frozen_logged = True
-        return 1
-    if requested is None:
-        from myraflib.config import config
-
-        requested = int(config.get("workers"))
-    if requested <= 0:
-        requested = max(1, (os.cpu_count() or 2) // 2)
-    return max(1, int(requested))
 
 
 @dataclass

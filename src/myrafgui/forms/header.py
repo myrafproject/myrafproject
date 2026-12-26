@@ -39,9 +39,10 @@ from myrafgui.keywords import KeywordPicker
 from myrafgui.ui.ui_header import Ui_Header
 from myrafgui.ui.ui_header_calculator import Ui_HeaderCalculator
 from myrafgui.widgets import offer, search_list
-from myraflib._timing import AIRMASS_TYPES, KEYS, timing_table
+from myraflib.choices import AIRMASS_TYPES, TIMING_KEYS
 from myraflib.config import config
 from myraflib.fitsarray import FitsArray
+from myraflib.tables import timing_table
 from myraflib.utils import Fixer
 
 if TYPE_CHECKING:
@@ -242,7 +243,7 @@ class HeaderCalculatorForm(BaseForm):
         amount = read_number(self.form.amount.text().strip(), "amount")
         unit = self.form.unit.currentData()
         key = self.form.shiftKey.currentText().strip().upper() or TIME
-        output_key = self.output_key = self.form.outputKey.text().strip().upper() or KEYS["time"]
+        output_key = self.output_key = self.form.outputKey.text().strip().upper() or TIMING_KEYS["time"]
         return lambda images, save_to: images.shift_time(amount, unit, key=key, output_key=output_key,
                                                          save_to=save_to)
 

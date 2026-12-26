@@ -15,8 +15,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from myraflib.choices import IRAF_TIMING_KEYS, TIMING_KEYS
+
 if TYPE_CHECKING:
     from astropy.table import QTable
+
+    from myraflib._timing import Timing
 
 POSITION_COLUMNS = (("x_centroid", "y_centroid"), ("x", "y"), ("xcentroid", "ycentroid"))
 
@@ -125,3 +129,15 @@ def moved_positions(table: Any, offset: float) -> Any:
                 unit = getattr(moved[name], "unit", None)
                 moved[name] = moved[name] + (offset * unit if unit is not None else offset)
     return moved
+
+
+def timing_table(labels: Sequence[str], values: Sequence[Timing], iraf_keys: bool = False) -> QTable:
+    """Return ``values`` as a table: ``image``, a column per header key ``set_timing`` writes, and ``altitude``."""
+    from astropy.table import QTable
+
+    keys = IRAF_TIMING_KEYS if iraf_keys else TIMING_KEYS
+    table = QTable({"image": list(labels)})
+    for name in ("jd", "hjd", "bjd", "airmass"):
+        table[keys[name]] = [getattr(value, name) for value in values]
+    table["altitude"] = [value.altitude for value in values]  # not written to the header
+    return table

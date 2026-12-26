@@ -29,7 +29,7 @@ from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
 from myraflib.config import config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
-from myraflib.utils import FAST_INTERPOLANTS, INTERPOLANTS  # noqa: E402
+from myraflib.choices import FAST_INTERPOLANTS, INTERPOLANTS  # noqa: E402
 
 SHAPE = (30, 40)
 

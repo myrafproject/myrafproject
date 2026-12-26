@@ -12,7 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import style
 from myrafgui.jobs import Job, JobFunction, Jobs
-from myraflib.utils import FITS_ENDINGS, PACKED_ENDINGS
+from myraflib.choices import FITS_ENDINGS, PACKED_ENDINGS
 
 if TYPE_CHECKING:
     from myrafgui.main_window import MainWindow

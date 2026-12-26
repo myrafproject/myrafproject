@@ -41,8 +41,11 @@ src/myraflib/
   errors.py          exceptions (from error.py)
   _storage.py        lazy loading path -> CCDData, unit from BUNIT else ADU, WCS keywords put back into the header, save() and dtype choice
   _extensions.py     files with several images: finding them, changing some in place, writing copies as given (issue #177)
+  choices.py         what the options of the operations can be, and their defaults; imports nothing, so the command line and Tab completion read them from here (issue #138)
+  positions.py       public door to the functions for positions: coordinates as text, in tables, pixels <-> sky, the star next to a pixel (issue #138)
+  files.py           public door to the functions for files: their names, what a video, a cube or an ADV file holds, replacing files safely (issue #138)
   utils.py           two classes of static methods: Checker (operator, shape, choice, length and clipping checks; raises on failure) and Fixer (returns a fixed value, e.g. to_list)
-  tables.py          result tables for programs that show, print or read them: plain columns, JSON values, the columns with pixel positions (issue #137)
+  tables.py          result tables for programs that show, print or read them: plain columns, JSON values, the columns with pixel positions, times (issues #137, #138)
   _header.py         Header -> QTable, hedit, hselect, group_by keys, MYRaf history cards (write, join, parse)
   _arith.py          + - * / ** with a number or another image
   _geometry.py       shift, rotate, crop, bin, align: method="stars" (clean sources + _matching, an affine map) or "wcs" (every pixel looked up through RA/Dec); both resample with the same code as shift/rotate (no reproject)
@@ -259,7 +262,7 @@ src/myrafgui/        the desktop app (replaces myraflib/myraf_gui.py); see "GUI"
 src/myrafcli/
   __init__.py     main(argv=None): builds the parser and runs the chosen command
   _common.py      shared arguments (file pattern, --output-dir, --overwrite, --format, --quiet, --one-based), file loading, printing results, error handling
-  _complete.py    completers for option values (observatory names, header keys, settings keys, backends)
+  _complete.py    completers that look values up (observatory names, header keys, settings keys); the fixed choices are in `myraflib.choices`
   header.py       header, hedit, hselect, hcalc, group, history
   arith.py        arith
   geometry.py     bin, crop, rotate, shift, align
@@ -736,12 +739,14 @@ Decide these before writing code. Each one names the place in this plan it affec
 90. ~~**The converter**~~ Decided in v0.0.149 ([#180](https://github.com/mshemuni/myrafproject/issues/180)): a cube has the keywords that all images share in its header and the others in a table, so nothing is lost, where IRAF's `imstack` keeps only the first header; the first image sets the grey levels of a video; ADV holds whole numbers, so images that do not fit are scaled by one factor and offset, which are recorded. MYRaf reads and writes ADV itself: real files (SharpCap, DVTI) are not compressed, the package `Adv2` only reads, and the author's C library would have to be built for every system.
 91. ~~**Whether Hedit asks when the forms do not**~~ Decided in v0.0.150 ([#135](https://github.com/mshemuni/myrafproject/issues/135)): it follows `gui.confirm_in_place`, one rule for the whole window. It asks once, also offers "Don't ask again", and asks nothing when that was chosen in a form or in Settings. Deleted values cannot be brought back; the setting is the user's own choice.
 92. ~~**Classes for options that belong together**~~ Decided in v0.0.152 ([#130](https://github.com/mshemuni/myrafproject/issues/130)): there are none, for resampling, combining, cosmic cleaning or photometry. The public methods must have their own keyword arguments and defaults, so that help and editors show them; without the private twins only the history would use such classes, and they would be one more place to change. A test compares the defaults instead.
+93. ~~**What of the library other programs may use**~~ Decided in v0.0.154 ([#138](https://github.com/mshemuni/myrafproject/issues/138)): what is in a module without an underscore, and all of it that the window or the command line uses is in the docs. The window and the command line use nothing else, so they show what another program can do; a test refuses the rest. The code stays in the modules with an underscore, which may change freely: `positions` and `files` only list what others may use of them, and nothing in the library imports these two. The choices are the other way round: `choices` holds them and the library reads them from there, because it must not import anything heavy.
 
 ## Version
-The document is at **v0.0.153**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
+The document is at **v0.0.154**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
 
 | Version | Date | Changes |
 |---|---|---|
+| v0.0.154 | 2026-12-27 | The window and the command line use only public modules of the library (issue #138): `choices`, `positions`, `files` and `tables`, all in the docs; how many processes a batch uses is asked of `config`. The command line has no copies of the choices any more. A test refuses private modules there, and private names of another module in the library. |
 | v0.0.153 | 2026-12-27 | `Fixer` only repairs values again (issue #137). What it had for tables is in `tables.py`, without an underscore because the command line and the window use it; what it had for settings is in `config.py`, and `boundary_index` is in `_interp.py`. |
 | v0.0.152 | 2026-12-27 | The parameters of an operation are written once in `Fits` (issue #130): a mark, `makes_image`, does what the private twin of each method was for, and also writes what `save_to` does into the docstrings (issue #131). A test compares the defaults of the library, its helpers and the command line. Question 92 decided: no classes for options. |
 | v0.0.151 | 2026-12-27 | Errors carry their advice as data (issue #139): the argument or the method that helps, which Python, the command line and the window each say in their own words. New errors: `CubeError`, `ReadOnlyError`, `ArgumentError`. |

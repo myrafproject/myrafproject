@@ -32,6 +32,7 @@ from astropy.wcs import WCS, FITSFixedWarning
 
 from myraflib import _header, _storage, _timing
 from myraflib.errors import HeaderKeyError
+from myraflib.utils import STORAGE_KEYWORDS
 
 logger = logging.getLogger(__name__)
 
@@ -255,7 +256,7 @@ class Planes:
     def _put_axis(self, header: fits.Header, plane: int, axis: Axis) -> None:
         """Write the place on the third axis: as a WCS axis, and as a keyword, which gives way to one already there."""
         value, unit = float(axis.values[plane]), f"[{axis.unit}] " if axis.unit else ""
-        taken = {*header, *_storage.STORAGE_KEYWORDS}
+        taken = {*header, *STORAGE_KEYWORDS}
         key = next(key for key in (axis.name, *(f"{axis.name[:7]}{number}" for number in range(3, 10)))
                    if key not in taken)
         header[key] = (value, f"{unit}plane {plane + 1} of {self._count} of the cube")

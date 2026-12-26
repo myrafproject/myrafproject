@@ -42,14 +42,13 @@ from scipy.ndimage import maximum_filter, uniform_filter
 
 from myraflib import _header, _sky, _timing
 from myraflib._version import __version__
+from myraflib.choices import BACKENDS, CENTER_ALGORITHMS, SKY_ALGORITHMS
 from myraflib.errors import CoordinateError
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
 
-METHOD = "photutils"
-CENTER_ALGORITHMS = ("none", "centroid")
-SKY_ALGORITHMS = ("mode", "median", "mean", "centroid")
+METHOD = BACKENDS[0]
 
 # IRAF centerpars / fitskypars values used here.
 MAX_SHIFT = 1.0

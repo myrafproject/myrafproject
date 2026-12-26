@@ -16,7 +16,7 @@ from myrafgui import style
 from myrafgui.forms.base import BaseForm, Operation
 from myrafgui.ui.ui_astrometry import Ui_Astrometry
 from myrafgui.widgets import hide_text
-from myraflib._astrometry import MIN_SOURCES
+from myraflib.choices import MIN_SOURCES
 from myraflib.config import config
 from myraflib.utils import API_KEY_HELP
 

@@ -50,3 +50,13 @@ The methods
 
 .. autoclass:: Config()
    :members:
+
+.. autodata:: config
+   :no-value:
+
+Names
+-----
+
+.. autodata:: SETTINGS_FILE
+.. autodata:: SIMBAD_SERVER
+.. autodata:: SECRETS

@@ -18,7 +18,7 @@ from myrafgui.widgets import Toaster  # noqa: E402
 from myraflib.config import config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
-from myraflib.utils import OPERATORS  # noqa: E402
+from myraflib.choices import OPERATORS  # noqa: E402
 
 
 def _write(path: Path, value: float) -> Path:

@@ -37,6 +37,7 @@ from astropy.time import Time
 
 from myraflib import _adv, _header, _planes, _storage
 from myraflib.errors import Advice, FileFormatError
+from myraflib.utils import STORAGE_KEYWORDS
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +243,7 @@ def _cube_header(hdul: fits.HDUList, item: Any) -> fits.Header:
     """Return the header of a cube, with what it takes over from the primary header, without what describes the file."""
     header = item.header.copy()
     header.extend(_storage.inherited(header, hdul[0].header if item is not hdul[0] else None).cards)
-    for keyword in _storage.STORAGE_KEYWORDS:
+    for keyword in STORAGE_KEYWORDS:
         if keyword not in ("NAXIS1", "NAXIS2"):  # the size is needed to find the middle of the cube
             header.remove(keyword, ignore_missing=True)
     return header
@@ -464,7 +465,7 @@ def _put_notes(header: fits.Header, notes: dict[str, Any]) -> None:
 
 def _is_keyword(name: str) -> bool:
     """Return whether an ADV tag can be a keyword of the header as it is."""
-    return (re.fullmatch(r"[A-Z0-9_-]{1,8}", name) is not None and name not in (*_storage.STORAGE_KEYWORDS, *_ADV_TIMES)
+    return (re.fullmatch(r"[A-Z0-9_-]{1,8}", name) is not None and name not in (*STORAGE_KEYWORDS, *_ADV_TIMES)
             and not _storage.is_wcs_keyword(name))
 
 

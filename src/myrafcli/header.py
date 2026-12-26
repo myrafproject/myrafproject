@@ -6,7 +6,8 @@ import argparse
 from typing import Any
 
 from myrafcli import _common
-from myrafcli._complete import AIRMASS_TYPES, attach, header_keys, observatories
+from myrafcli._complete import attach, header_keys, observatories
+from myraflib.choices import AIRMASS_TYPES
 
 
 def register(subparsers: Any) -> None:
@@ -161,7 +162,7 @@ def run_hcalc(args: argparse.Namespace) -> int:
                "west_longitude": args.west_longitude, "airmass": args.airmass, "scale": scale}
     if args.dry_run and (args.output_dir or args.overwrite or args.iraf_keys):
         raise _common.UsageError("--dry-run changes no file: it takes no --output-dir, --overwrite or --iraf-keys")
-    from myraflib._timing import timing_table
+    from myraflib.tables import timing_table
 
     values = images.timing(**options)
     if not args.dry_run:

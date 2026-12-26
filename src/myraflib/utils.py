@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 import numpy as np
 import numpy.typing as npt
 
+from myraflib.choices import BOUNDARIES, FAST_INTERPOLANTS, INTERPOLANTS, OPERATORS
 from myraflib.errors import (
     Advice, ApiKeyError, ArgumentError, DisplayError, MYRafError, NotSolvedError, OperatorError, OverCorrectionError,
     OverwriteError, ReadOnlyError, ShapeMismatchError, UnitMismatchError,
@@ -28,15 +29,13 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 
-OPERATORS = ("+", "-", "*", "/", "**")
-FITS_ENDINGS = (".fits", ".fit", ".fts")
-PACKED_ENDINGS = (".gz", ".bz2", ".fz")  # after one of those, or alone
-# Resampling (shift, rotate, align): IRAF's interpolant and boundary names, and those the fast
-# (scipy) path can do; the rest need match_iraf=True.
-INTERPOLANTS = ("nearest", "linear", "poly3", "poly5", "spline3", "sinc", "lsinc", "drizzle")
-FAST_INTERPOLANTS = ("nearest", "linear", "spline3")
-BOUNDARIES = ("nearest", "constant", "reflect", "wrap")
+#: Where astrometry.net tells how to get an API key.
 API_KEY_HELP = "https://nova.astrometry.net/api_help"
+#: Header keywords that describe the stored array or the file, not the image; astropy writes them again on save.
+STORAGE_KEYWORDS = (
+    "SIMPLE", "XTENSION", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "NAXIS3", "EXTEND",
+    "PCOUNT", "GCOUNT", "EXTNAME", "EXTVER", "INHERIT", "BZERO", "BSCALE", "BLANK", "CHECKSUM", "DATASUM",
+)
 
 
 class Checker:
@@ -101,11 +100,11 @@ class Checker:
             raise IndexError(f"{name}={value} is outside the {size} items")
 
     @staticmethod
-    def editable_keyword(key: str, storage_keywords: Sequence[str]) -> None:
+    def editable_keyword(key: str) -> None:
         """Raise ``ValueError`` if ``key`` is empty or describes the stored array (``BITPIX``, ``NAXIS``, ...)."""
         if not key or not key.strip():
             raise ValueError("a header keyword cannot be empty")
-        if key.strip().upper() in storage_keywords:
+        if key.strip().upper() in STORAGE_KEYWORDS:
             raise ValueError(f"{key} describes the stored array and is written by save(); it cannot be edited")
 
     @staticmethod
@@ -235,9 +234,9 @@ class Fixer:
             if pair is None:
                 names = ", ".join(f"{x}/{y}" for x, y in POSITION_COLUMNS)
                 raise ValueError(f"the table has no position columns ({names})")
-            return Fixer._floats(xs[pair[0]]), Fixer._floats(xs[pair[1]])
+            return Fixer.floats(xs[pair[0]]), Fixer.floats(xs[pair[1]])
         if ys is not None:
-            x_values, y_values = Fixer._floats(xs), Fixer._floats(ys)
+            x_values, y_values = Fixer.floats(xs), Fixer.floats(ys)
             Checker.shape(x_values.shape, y_values.shape, "ys")
             return x_values, y_values
         pairs = np.asarray(xs, dtype=np.float64)
@@ -248,7 +247,7 @@ class Fixer:
         return pairs[:, 0].copy(), pairs[:, 1].copy()
 
     @staticmethod
-    def _floats(values: Any) -> npt.NDArray[np.float64]:
+    def floats(values: Any) -> npt.NDArray[np.float64]:
         """Return ``values`` as numbers without their unit, and NaN where they are masked."""
         numbers = np.asarray(getattr(values, "value", values), dtype=np.float64)
         return np.atleast_1d(np.where(Fixer.masked(values), np.nan, numbers)).ravel()

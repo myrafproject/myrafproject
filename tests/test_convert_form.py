@@ -14,11 +14,11 @@ from myrafgui import app  # noqa: E402
 from myrafgui.forms import importing  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib import _convert, _readers  # noqa: E402
+from myraflib import _readers, choices  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
 
-KINDS = tuple(_convert.KINDS)
+KINDS = tuple(choices.FILE_KINDS)
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def test_one_file_of_another_kind(window: MainWindow, qtbot: Any, files: list[Pa
     form = _form(window, qtbot, kind, "all")
     assert form.ui.folderLabel.text() == "Save as" and form.ui.summary.text().startswith("applies to all 3 image(s)")
     _run(form, qtbot)
-    made = files[0].parent / f"all{_convert.KINDS[kind]}"
+    made = files[0].parent / f"all{choices.FILE_KINDS[kind]}"
     assert made.stat().st_size > 1000 and f"Convert: wrote {made.name}" in _messages(window)
     assert len(_names(window)) == 1
 

@@ -23,7 +23,8 @@ from myraflib.errors import (
 )
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
-from myraflib.utils import FAST_INTERPOLANTS, Checker, Fixer
+from myraflib.choices import FAST_INTERPOLANTS
+from myraflib.utils import Checker, Fixer
 
 # ----- arithmetic ----------------------------------------------------------
 

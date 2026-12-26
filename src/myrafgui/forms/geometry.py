@@ -24,8 +24,7 @@ from myrafgui.ui.ui_resampling import Ui_Resampling
 from myrafgui.ui.ui_rotate import Ui_Rotate
 from myrafgui.ui.ui_shift import Ui_Shift
 from myrafgui.widgets import align_labels
-from myraflib._geometry import BIN_METHODS
-from myraflib.utils import BOUNDARIES, FAST_INTERPOLANTS, INTERPOLANTS
+from myraflib.choices import BIN_METHODS, BOUNDARIES, FAST_INTERPOLANTS, INTERPOLANTS
 
 
 RESAMPLING = "operations.transform.resampling"

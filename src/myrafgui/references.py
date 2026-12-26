@@ -9,13 +9,13 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from myraflib._extensions import named
+from myraflib.files import file_and_hdu
 from myraflib.fitsarray import FitsArray
 
 
 def file_of(path: Path) -> Path:
     """Return the file that the image ``path`` is in."""
-    return named(path, None)[0] if path.name.endswith("]") else path
+    return file_and_hdu(path, None)[0] if path.name.endswith("]") else path
 
 
 def files_of(paths: Iterable[Path]) -> list[Path]:

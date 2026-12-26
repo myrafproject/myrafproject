@@ -14,7 +14,7 @@ from astropy.nddata import StdDevUncertainty
 from astropy.time import Time
 from astropy.wcs import WCS
 
-from myraflib import _convert, _planes, _readers
+from myraflib import _convert, _planes, _readers, choices
 from myraflib.errors import Cancelled, FileFormatError, ShapeMismatchError
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
@@ -380,7 +380,7 @@ def test_nan_is_black(tmp_path: Path) -> None:
 @pytest.mark.parametrize("kind", ["multi", "cube", "mp4", "gif", "adv"])
 def test_the_file_is_whole_or_not_there(images: FitsArray, tmp_path: Path, kind: str) -> None:
     """After a cancel the old file is as it was, and nothing else is left."""
-    path = tmp_path / f"out{_convert.KINDS[kind]}"
+    path = tmp_path / f"out{choices.FILE_KINDS[kind]}"
     path.write_text("old")
     there = sorted(tmp_path.iterdir())
     images.cancel = event = threading.Event()

@@ -11,9 +11,9 @@ from myrafgui import style
 from myrafgui.choosing import GroupList, ImageBox
 from myrafgui.forms.base import BaseForm, Operation, read_number
 from myrafgui.ui.ui_arithmetic import Ui_Arithmetic
+from myraflib.choices import OPERATORS
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
-from myraflib.utils import OPERATORS
 
 SIGNS = ("+", "−", "×", "÷", "**")  # OPERATORS, as the form shows them
 

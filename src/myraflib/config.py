@@ -27,6 +27,7 @@ import logging
 import math
 import os
 import platform
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -40,6 +41,7 @@ from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
 
+#: The name of the file with the settings, in ``config.folder``.
 SETTINGS_FILE = "settings.json"
 OBSERVATORIES_FILE = "observatories.json"
 RESERVED_OBSERVATORY = "NEW"  # v3 GUI placeholder, kept in the file but never listed
@@ -141,7 +143,10 @@ RENAMED = {f"{EXTRACT}.n_pixels": f"{EXTRACT}.maximum_area", f"{EXTRACT}.thresho
 UNUSED = ("operations.transform.align.maximum_control_point", "operations.transform.align.detection_sigma",
           "operations.transform.align.minimum_area", "operations.photometry.kind",
           "operations.photometry.sextractor.daofind.sigma")
-SECRETS = ("edit.wcs.astrometry_apikey",)  # not to be shown among the others, which one may copy for somebody else
+#: The name of the setting with the Simbad server.
+SIMBAD_SERVER = "edit.wcs.simbad_server"
+#: Settings not to be shown among the others, which one may copy for somebody else.
+SECRETS = ("edit.wcs.astrometry_apikey",)
 SHARES = ("memory.fraction", "temp.low_free", "temp.min_share")  # finite numbers; others may be inf or nan
 
 
@@ -200,7 +205,7 @@ class Config:
 
     _instance: Config | None = None
     _lock = threading.Lock()
-    _told: set[str]  # the warnings given: the files are read on every call, and one of each is enough
+    _told: set[str]  # what was logged: the files are read on every call, and one of each warning is enough
 
     def __new__(cls) -> Config:
         with cls._lock:
@@ -371,6 +376,21 @@ class Config:
         else:
             self.set(key, self.default(key))
 
+    def worker_count(self, requested: int | None = None) -> int:
+        """Return how many processes share a batch: ``requested``, or else the setting ``workers``.
+
+        0 is half as many as the computer has CPUs. MYRaf as a frozen app (``sys.frozen``) always
+        uses 1: a new process would be another copy of the app.
+        """
+        if getattr(sys, "frozen", False):
+            note = "running as a frozen app: batches run in this process, without workers"
+            if note not in self._told:
+                self._told.add(note)
+                logger.info(note)
+            return 1
+        count = int(self.get("workers") if requested is None else requested)
+        return count if count > 0 else max(1, (os.cpu_count() or 2) // 2)
+
     # ----- observatories --------------------------------------------------
 
     def _own(self) -> dict[str, dict[str, float]]:
@@ -443,4 +463,5 @@ class Config:
         self._write(OBSERVATORIES_FILE, own)
 
 
+#: The settings and the observatories: the one :class:`Config` there is.
 config = Config()

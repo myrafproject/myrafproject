@@ -35,10 +35,9 @@ from myrafgui import style
 from myrafgui.picking import MarkPicker, PickButton, Point, sky_columns
 from myrafgui.results import TableModel, export_table
 from myrafgui.ui.ui_positions import Ui_Positions
-from myrafgui.viewer import celestial_wcs, sky_position
-from myraflib import _sky
-from myraflib._astrometry import table_positions
+from myrafgui.viewer import sky_position
 from myraflib.fits import Fits
+from myraflib.positions import celestial_wcs, table_positions, to_pixels
 from myraflib.tables import read_table
 
 if TYPE_CHECKING:
@@ -72,7 +71,7 @@ def table_points(table: QTable, wcs: WCS | None) -> list[Point]:
     if isinstance(found, SkyCoord):
         if wcs is None:
             raise ValueError("RA and Dec need an image with a WCS: open it, or pick on it, first")
-        found = np.column_stack(_sky.to_pixels(wcs, found))
+        found = np.column_stack(to_pixels(wcs, found))
     return [(x, y) for x, y in found[np.isfinite(found).all(axis=1)].tolist()]
 
 

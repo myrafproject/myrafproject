@@ -1,9 +1,8 @@
-"""Tab completion: the fixed choices of options, and completers that look values up.
+"""Tab completion: completers that look values up.
 
-The choice lists are copies of the library's (``myraflib.utils``,
-``_calibration``, ``_photometry``...), so that building the parser imports
-no astropy or numpy; a test checks they still match. The completers run only
-when the user presses Tab on their option, so they may import ``myraflib``.
+The fixed choices of options are those of ``myraflib.choices``, which imports no astropy or numpy,
+as building the parser must not. The completers run only when the user presses Tab on their option,
+so they may import the rest of ``myraflib``.
 """
 
 from __future__ import annotations
@@ -11,23 +10,6 @@ from __future__ import annotations
 import glob
 from typing import Any
 
-OPERATORS = ("+", "-", "*", "/", "**")
-INTERPOLANTS = ("nearest", "linear", "poly3", "poly5", "spline3", "sinc", "lsinc", "drizzle")
-BOUNDARIES = ("nearest", "constant", "reflect", "wrap")
-BIN_METHODS = ("average", "sum")
-ALIGN_METHODS = ("stars", "wcs")
-COMBINE_KINDS = ("plain", "zero", "dark", "flat")
-COMBINE_METHODS = ("average", "median", "sum")
-REJECTIONS = ("none", "minmax", "avsigclip", "sigclip")
-SCALINGS = ("none", "mode", "median", "mean", "exposure")
-CENTER_ALGORITHMS = ("none", "centroid")
-SKY_ALGORITHMS = ("mode", "median", "mean", "centroid")
-BACKENDS = ("photutils",)
-AIRMASS_TYPES = ("effective", "beginning", "middle", "end")
-CLEAN_TYPES = ("median", "medmask", "meanmask", "idw")
-FS_MODES = ("median", "convolve")
-PSF_MODELS = ("gauss", "gaussx", "gaussy", "moffat")
-FILE_KINDS = ("single", "multi", "cube", "mp4", "gif", "adv")
 SHELLS = ("bash", "zsh", "fish")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -55,9 +37,9 @@ def settings_keys(**_: Any) -> list[str]:
 
 def simbad_servers(**_: Any) -> list[str]:
     """Complete the names of the Simbad servers."""
-    from myraflib import _astrometry
+    from myraflib import choices
 
-    return _astrometry.simbad_servers()
+    return choices.simbad_servers()
 
 
 def header_keys(parsed_args: Any = None, **_: Any) -> list[str]:

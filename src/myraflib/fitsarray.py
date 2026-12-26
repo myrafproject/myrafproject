@@ -26,14 +26,18 @@ from myraflib import (
     _astrometry, _calibration, _convert, _extensions, _geometry, _header, _imcombine, _photometry, _plotting, _readers,
     _storage, _timing, _worker, _writing, temp,
 )
+from myraflib._operation import makes_images
+from myraflib.choices import (
+    COMBINE_PRESETS, FILE_KINDS, FITS_KINDS, MINREPLACE, MOVIE_KINDS, PACKED_ENDINGS, STATISTICS, TIMING_KEYS,
+)
+from myraflib.config import config
 from myraflib.errors import (
     Advice, ArgumentError, Cancelled, FileFormatError, HeaderKeyError, OverCorrectionError, ShapeMismatchError,
     UnitMismatchError,
 )
-from myraflib._operation import makes_images
 from myraflib.fits import Fits
 from myraflib.protocol import CancelEvent, Progress
-from myraflib.utils import PACKED_ENDINGS, Checker
+from myraflib.utils import Checker
 
 logger = logging.getLogger(__name__)
 
@@ -361,7 +365,7 @@ class FitsArray:
 
         paths = matching(pattern)
         if not paths and hdu is None:
-            files, hdu = _extensions.named(pattern, None)
+            files, hdu = _extensions.file_and_hdu(pattern, None)
             paths = matching(files) if hdu is not None else []
         if not paths:
             raise FileNotFoundError(f"no file matches {str(pattern)!r}")
@@ -481,7 +485,7 @@ class FitsArray:
         for name, values in per_image.items():
             Checker.length(name, values, len(self))
         extras = [{name: values[index] for name, values in per_image.items()} for index in range(len(self))]
-        workers = min(_worker.worker_count(self.workers), len(self)) if parallel and len(self) > 1 else 1
+        workers = min(config.worker_count(self.workers), len(self)) if parallel and len(self) > 1 else 1
         if workers > 1:
             return self._in_workers(method, args, kwargs, extras, output, workers, desc)
         results = []
@@ -533,7 +537,7 @@ class FitsArray:
 
     def _in_process(self, method: str, reason: str) -> None:
         """Log at INFO that ``method`` runs in this process although workers are allowed, and why."""
-        if len(self) > 1 and _worker.worker_count(self.workers) > 1:
+        if len(self) > 1 and config.worker_count(self.workers) > 1:
             logger.info("%s runs in this process, without workers: %s", method, reason)
 
     def _images_of(self, operation: str, save_to: str | Path | None, *args: Any, **kwargs: Any) -> FitsArray:
@@ -599,7 +603,7 @@ class FitsArray:
     def _batch_bytes(self) -> int:
         """Return :meth:`estimate_bytes`, plus the images that exist only in memory when workers will copy them."""
         estimate = self.estimate_bytes()
-        if len(self) > 1 and _worker.worker_count(self.workers) > 1:
+        if len(self) > 1 and config.worker_count(self.workers) > 1:
             estimate += sum(image._pixel_count() * image._bytes_per_pixel() for image in self._images
                             if image.path is None)
         return estimate
@@ -758,12 +762,12 @@ class FitsArray:
     def _convert(self, path: str | Path, kind: str, overwrite: bool, dtype: npt.DTypeLike | None,
                  limits: tuple[float, float] | None, fps: float) -> FitsArray | Path:
         """Write the images as another kind of file (see :meth:`save`)."""
-        Checker.choice("save_as", kind, tuple(_convert.KINDS))
+        Checker.choice("save_as", kind, tuple(FILE_KINDS))
         if not self._images:
             raise ValueError("there are no images to write")
-        if kind not in _convert.MOVIES and limits is not None:
+        if kind not in MOVIE_KINDS and limits is not None:
             raise ValueError(f"limits are for a video or a GIF, not for save_as={kind!r}")
-        if kind not in _convert.FITS_KINDS and dtype is not None:
+        if kind not in FITS_KINDS and dtype is not None:
             raise ValueError(f"dtype is for FITS files, not for save_as={kind!r}")
         if limits is not None:
             for limit in limits:
@@ -789,7 +793,7 @@ class FitsArray:
                     _storage.save(_convert.pixels_once(image), target, overwrite, dtype)
                     saved.append(Fits(path=target))
                 return self._new(saved)
-            file = _convert.target(path, kind)
+            file = _convert.output_file(path, kind)
             _convert.write(kind, file, self._images, names, step, overwrite, dtype, limits, fps)
         finally:
             if bar is not None:
@@ -1050,7 +1054,7 @@ class FitsArray:
         return self._combine("dark_combine", save_to, overwrite, self._preset("dark", options))
 
     def flat_combine(self, save_to: str | Path, overwrite: bool = False,
-                     minreplace: float = _calibration.MINREPLACE, **options: Any) -> Fits:
+                     minreplace: float = MINREPLACE, **options: Any) -> Fits:
         """Combine flat images into a master flat, like IRAF ``flatcombine``, and return it.
 
         It is the average of each pixel with ``avsigclip`` rejection, after the images are scaled to
@@ -1068,7 +1072,7 @@ class FitsArray:
     @staticmethod
     def _preset(kind: str, options: dict[str, Any]) -> dict[str, Any]:
         """Return the options of the preset ``kind``, changed by ``options``."""
-        preset = _calibration.PRESETS[kind]
+        preset = COMBINE_PRESETS[kind]
         unknown = sorted(set(options) - set(preset))
         if unknown:
             raise TypeError(f"unknown combine option(s): {', '.join(unknown)}")
@@ -1082,7 +1086,7 @@ class FitsArray:
         target = Path(save_to)
         Checker.overwrite([target], overwrite)  # before the work, not after it
         labels, parts, samples, lowest = self.labels(), self._parts(), None, None
-        if len(parts) > 1 and (minreplace is not None or params["scale"] in _calibration.STATISTICS):
+        if len(parts) > 1 and (minreplace is not None or params["scale"] in STATISTICS):
             samples = self._each("_sample", desc=name, parallel=True)  # a level is that of a whole image
         made = []
         for lines in parts:
@@ -1277,7 +1281,7 @@ class FitsArray:
 
     @makes_images
     def shift_time(self, amount: Any, unit: str | None = None, key: str = "DATE-OBS",
-                   output_key: str = _timing.KEYS["time"], save_to: str | Path | None = None) -> FitsArray:
+                   output_key: str = TIMING_KEYS["time"], save_to: str | Path | None = None) -> FitsArray:
         """Write the header's time, moved by ``amount``, to the header of every image (see :meth:`Fits.shift_time`).
 
         If one of the images does not have this time, none of them changes.
@@ -1467,8 +1471,6 @@ class _Output(_Batch):
 
     def cancelled(self) -> None:
         """Keep a cancelled batch's temporary files at exit when ``temp.auto_clean`` is off."""
-        from myraflib.config import config
-
         if self.session is not None and not config.get("temp.auto_clean"):
             self.session.keep_on_exit()
             logger.warning("finished frames kept in %s (temp.auto_clean is off)", self.session.path)

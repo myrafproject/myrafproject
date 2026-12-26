@@ -5,6 +5,7 @@ import tempfile
 import threading
 import warnings
 from collections.abc import Callable, Iterator
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -93,11 +94,15 @@ def long_job(qtbot: Any) -> Iterator[Callable[[Any], threading.Event]]:
 @pytest.fixture(autouse=True)
 def one_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """Batches run in the test process unless a test asks for workers (``FitsArray(..., workers=2)``)."""
-    from myraflib import _worker
+    from myraflib.config import Config
 
-    original = _worker.worker_count
-    monkeypatch.setattr(_worker, "worker_count",
-                        lambda requested=None: original(1 if requested is None else requested))
+    original = Config.worker_count
+
+    @wraps(original)
+    def worker_count(self: Config, requested: int | None = None) -> int:
+        return original(self, 1 if requested is None else requested)
+
+    monkeypatch.setattr(Config, "worker_count", worker_count)
 
 
 @pytest.fixture

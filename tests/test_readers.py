@@ -21,7 +21,8 @@ from myraflib import _readers, temp
 from myraflib.config import config
 from myraflib.errors import Cancelled, CubeError, FileFormatError, OverwriteError
 from myraflib.fits import Fits
-from myraflib.fitsarray import FitsArray, file_stem, frame_names, picture_names
+from myraflib.files import file_stem, frame_names, picture_names
+from myraflib.fitsarray import FitsArray
 
 MTIME = Time("2026-03-04T05:06:07", scale="utc")
 

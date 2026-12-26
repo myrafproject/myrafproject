@@ -10,14 +10,14 @@ from astropy.io import fits
 pytest.importorskip("PySide6")
 from PySide6 import QtWidgets  # noqa: E402
 
-from myrafcli import _complete  # noqa: E402
 from myrafgui import app  # noqa: E402
 from myrafgui.forms.calibration import (  # noqa: E402
     CLIPPINGS, KINDS, METHODS, SETTINGS, CCDProcForm, CombineForm, CosmicCleanForm,
 )
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib._calibration import COMBINE_METHODS, MINREPLACE, PRESETS, REJECTIONS, SCALINGS  # noqa: E402
+from myraflib import choices  # noqa: E402
+from myraflib.choices import COMBINE_METHODS, COMBINE_PRESETS, MINREPLACE, REJECTIONS, SCALINGS  # noqa: E402
 from myraflib.config import DEFAULT_SETTINGS, config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
@@ -147,19 +147,20 @@ def test_ccdproc_refusals(window: MainWindow, qtbot: Any, files: list[Path], mas
 
 
 def test_the_lists_are_the_librarys() -> None:
-    assert set(KINDS) == set(PRESETS) and set(METHODS) == set(COMBINE_METHODS) and set(CLIPPINGS) == set(REJECTIONS)
+    assert set(KINDS) == set(COMBINE_PRESETS) and set(METHODS) == set(COMBINE_METHODS)
+    assert set(CLIPPINGS) == set(REJECTIONS)
 
 
 @pytest.mark.parametrize("kind", KINDS)
 def test_the_default_settings_are_the_presets(kind: str) -> None:
     """Also those of options that the kind does not use, which the form's note does not name."""
     stored = dict(DEFAULT_SETTINGS["operations"]["combine"][SETTINGS[kind]])
-    weight = {"None": "none", PRESETS[kind]["exposure"]: "exposure"}
+    weight = {"None": "none", COMBINE_PRESETS[kind]["exposure"]: "exposure"}
     options = {"method": METHODS[stored.pop("method")], "reject": CLIPPINGS[stored.pop("clipping")],
-               "scale": weight.get(stored["weight"], stored["weight"]), "exposure": PRESETS[kind]["exposure"]}
+               "scale": weight.get(stored["weight"], stored["weight"]), "exposure": COMBINE_PRESETS[kind]["exposure"]}
     del stored["weight"]
     assert stored.pop("minreplace", None) == (MINREPLACE if kind == "flat" else None)
-    assert {**options, **stored} == PRESETS[kind]
+    assert {**options, **stored} == COMBINE_PRESETS[kind]
 
 
 def test_every_kind_starts_as_iraf(window: MainWindow) -> None:
@@ -173,7 +174,7 @@ def test_every_kind_starts_as_iraf(window: MainWindow) -> None:
         assert form.kind == kind and form.form.note.text() == f"as IRAF's {SETTINGS[kind]}"
         options = form.options()
         assert {name: options[name] for name in ("method", "reject", "scale")} == {
-            name: PRESETS[kind][name] for name in ("method", "reject", "scale")}
+            name: COMBINE_PRESETS[kind][name] for name in ("method", "reject", "scale")}
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -355,8 +356,8 @@ def test_cosmic_clean_passes_every_option(window: MainWindow, qtbot: Any, tmp_pa
 def test_the_cosmic_lists_are_the_clis(window: MainWindow) -> None:
     ui = _open(window, "Cosmic clean", CosmicCleanForm).form
     lists = [[box.itemText(row) for row in range(box.count())] for box in (ui.cleantype, ui.fsmode, ui.psfmodel)]
-    assert lists[0] == list(_complete.CLEAN_TYPES) and lists[1] == list(_complete.FS_MODES)
-    assert lists[2] == ["gauss", "moffat", "gaussx", "gaussy"] and set(lists[2]) == set(_complete.PSF_MODELS)
+    assert lists[0] == list(choices.CLEAN_TYPES) and lists[1] == list(choices.FS_MODES)
+    assert lists[2] == ["gauss", "moffat", "gaussx", "gaussy"] and set(lists[2]) == set(choices.PSF_MODELS)
 
 
 def test_a_refused_clean_changes_nothing(window: MainWindow, qtbot: Any, files: list[Path]) -> None:

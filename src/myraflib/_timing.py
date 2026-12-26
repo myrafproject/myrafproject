@@ -11,7 +11,7 @@
   from arguments or from the header.
 
 v3 wrote HJD under ``MY_BJD`` and BJD under ``MY_HJD``; here each value goes
-under its own ``MY-`` key (see :data:`KEYS`).
+under its own ``MY-`` key (see :data:`choices.TIMING_KEYS`).
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from __future__ import annotations
 import calendar
 import functools
 import logging
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -27,10 +26,10 @@ import numpy as np
 from astropy import units as u
 from astropy.coordinates import AltAz, EarthLocation, SkyCoord
 from astropy.io import fits
-from astropy.table import QTable
 from astropy.time import Time
 
 from myraflib import _astrometry, _header
+from myraflib.choices import AIRMASS_TYPES
 from myraflib.errors import CoordinateError, HeaderKeyError
 from myraflib.utils import Checker
 
@@ -38,20 +37,6 @@ logger = logging.getLogger(__name__)
 
 CALENDAR_UNITS = ("month", "year")
 
-KEYS = {
-    "time": "MY-DATE",
-    "jd": "MY-JD",
-    "hjd": "MY-HJD",
-    "bjd": "MY-BJD",
-    "airmass": "MY-ARMSS",
-}
-# IRAF's keywords (setjd, setairmass), written with set_timing(iraf_keys=True); IRAF has no BJD keyword.
-IRAF_KEYS = {
-    "jd": "JD",
-    "hjd": "HJD",
-    "bjd": "MY-BJD",
-    "airmass": "AIRMASS",
-}
 COMMENTS = {
     "time": "shifted time (MYRaf)",
     "jd": "JD (UTC) (MYRaf)",
@@ -60,7 +45,6 @@ COMMENTS = {
     "airmass": "airmass, IRAF effective (MYRaf)",
 }
 
-AIRMASS_TYPES = ("effective", "beginning", "middle", "end")
 IRAF_SCALE = 750.0  # IRAF setairmass's atmospheric scale height
 
 # Header keywords holding the target's position, then its name.
@@ -330,13 +314,3 @@ def timing(moment: Time, target: SkyCoord, location: EarthLocation, exposure: fl
                        "end": end}[airmass])
     return Timing(jd=float(utc.jd), hjd=float(hjd.utc.jd), bjd=float(bjd.tdb.jd), airmass=value,
                   altitude=altitude)
-
-
-def timing_table(labels: Sequence[str], values: Sequence[Timing], iraf_keys: bool = False) -> QTable:
-    """Return ``values`` as a table: ``image``, a column per header key ``set_timing`` writes, and ``altitude``."""
-    keys = IRAF_KEYS if iraf_keys else KEYS
-    table = QTable({"image": list(labels)})
-    for name in ("jd", "hjd", "bjd", "airmass"):
-        table[keys[name]] = [getattr(value, name) for value in values]
-    table["altitude"] = [value.altitude for value in values]  # not written to the header
-    return table

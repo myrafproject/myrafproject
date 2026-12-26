@@ -20,13 +20,28 @@ from astropy.coordinates import (
     Supergalactic,
     UnitSphericalRepresentation,
 )
+from astropy.io import fits
 from astropy.time import Time
 from astropy.wcs import WCS
 from astropy.wcs.utils import wcs_to_celestial_frame
 
+from myraflib import _storage
 from myraflib.errors import CoordinateError
 
 FloatArray = npt.NDArray[np.float64]
+
+
+def celestial_wcs(header: fits.Header) -> WCS | None:
+    """Return the WCS of ``header``, or ``None`` when no RA and Dec come from it.
+
+    That is so without a WCS, with a broken one, and for an image of the Sun.
+    """
+    try:
+        wcs = WCS(_storage.two_axes(header), naxis=2)
+        system(wcs)
+    except Exception:
+        return None
+    return wcs
 
 
 def system(wcs: WCS) -> BaseCoordinateFrame:

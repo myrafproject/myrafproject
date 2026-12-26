@@ -17,7 +17,7 @@ from myrafgui.forms.photometry import AUTO, PhotometryForm, read_apertures  # no
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.results import ResultWindow, export_table  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib._photometry import CENTER_ALGORITHMS, SKY_ALGORITHMS  # noqa: E402
+from myraflib.choices import CENTER_ALGORITHMS, SKY_ALGORITHMS  # noqa: E402
 from myraflib.config import DEFAULT_SETTINGS, config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402

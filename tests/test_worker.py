@@ -8,7 +8,6 @@ import json
 import logging
 import pickle
 import queue
-import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -19,7 +18,6 @@ import pytest
 from astropy.io import fits
 
 from myraflib import _worker, temp
-from myraflib._worker import worker_count  # the real one: conftest patches the module's for other tests
 from myraflib.config import config
 from myraflib.errors import Cancelled, OverwriteError
 from myraflib.fits import Fits
@@ -64,21 +62,6 @@ def test_segmented_bar() -> None:
     assert bar.text() == "shift |██░░|█░░░| 2/6"
     bar.close()
     assert stream.getvalue().endswith("shift |██░░|█░░░| 2/6\n") and "\r" in stream.getvalue()
-
-
-def test_worker_count(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
-    assert worker_count(3) == 3
-    monkeypatch.setattr(_worker.os, "cpu_count", lambda: 8)
-    assert worker_count(0) == 4 and worker_count(None) == 4  # the setting's default is 0: half the CPUs
-    config.set("workers", 2)
-    assert worker_count() == 2
-    monkeypatch.setattr(_worker.os, "cpu_count", lambda: None)
-    assert worker_count(0) == 1
-    monkeypatch.setattr(_worker, "_frozen_logged", False)
-    monkeypatch.setattr(sys, "frozen", True, raising=False)
-    with caplog.at_level(logging.INFO, logger="myraflib._worker"):
-        assert worker_count(6) == 1 and worker_count(6) == 1
-    assert caplog.text.count("running as a frozen app") == 1
 
 
 def test_fits_pickles_as_path_or_pixels(files: list[Path]) -> None:

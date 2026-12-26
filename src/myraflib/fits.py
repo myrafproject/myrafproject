@@ -35,6 +35,7 @@ from myraflib import (
 )
 from myraflib._ccd import ccd_like
 from myraflib._operation import makes_image
+from myraflib.choices import IRAF_TIMING_KEYS, TIMING_KEYS
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
 from myraflib.tables import position_columns
 from myraflib.utils import Checker, Fixer
@@ -93,7 +94,7 @@ class Fits:
         keywords of the primary header too. The planes of a cube are read with
         :meth:`FitsArray.from_cube`.
         """
-        file, hdu = _extensions.named(path, hdu)
+        file, hdu = _extensions.file_and_hdu(path, hdu)
         if not file.is_file():
             raise FileNotFoundError(f"{Path(path)} does not exist")
         numbers, cubes = _extensions.numbers(file)
@@ -113,7 +114,7 @@ class Fits:
     @classmethod
     def _all_in(cls, path: str | Path) -> list[Fits]:
         """Return every image in the file ``path``. One that cannot be read gives one image, which says why."""
-        file, hdu = _extensions.named(path, None)
+        file, hdu = _extensions.file_and_hdu(path, None)
         if hdu is not None or not file.is_file():
             return [cls.from_path(path)]
         numbers, cubes = _extensions.numbers(file)
@@ -137,7 +138,7 @@ class Fits:
         if array.ndim != 2:
             raise FileFormatError(f"an image needs 2-D data, got {array.ndim}-D")
         new_header = _header.copied(header)
-        ccd = CCDData(array, unit=_storage._unit_from_header(new_header), meta=new_header,
+        ccd = CCDData(array, unit=_storage.unit_from_header(new_header), meta=new_header,
                       wcs=_storage.wcs_from_header(new_header))
         if header is None:
             _header.add_entry(ccd.meta, _header.make_entry("from_data_header", {"data": array, "header": None}))
@@ -245,7 +246,7 @@ class Fits:
     def _outline(self) -> _calibration.Outline:
         """Return the header, shape and unit, without reading the pixels of a file."""
         header = self.pure_header()
-        return header, self._shape(), self._ccd.unit if self._ccd is not None else _storage._unit_from_header(header)
+        return header, self._shape(), self._ccd.unit if self._ccd is not None else _storage.unit_from_header(header)
 
     def _bytes_per_pixel(self) -> int:
         """Return the bytes per pixel as stored, from the header if the pixels are not loaded."""
@@ -433,7 +434,7 @@ class Fits:
             return self._settle(self._hedit(**params), save_to)
 
         def change(header: fits.Header) -> fits.Header:
-            edited = _header.hedit(header, keys, values, comments, delete, value_is_key, _storage.STORAGE_KEYWORDS)
+            edited = _header.hedit(header, keys, values, comments, delete, value_is_key)
             _header.add_entry(edited, _header.make_entry("hedit", params))
             return edited
 
@@ -446,10 +447,10 @@ class Fits:
         """Return a new unsaved ``Fits`` with the header edited (see :meth:`hedit`); this image is unchanged."""
         ccd = self._loaded()
         old = _storage.full_header(ccd)
-        new = _header.hedit(old, keys, values, comments, delete, value_is_key, _storage.STORAGE_KEYWORDS)
+        new = _header.hedit(old, keys, values, comments, delete, value_is_key)
         edited = {key for key in set(old) | set(new)
                   if (key in old) != (key in new) or (key in new and new[key] != old[key])}
-        changed: dict[str, Any] = {"unit": _storage._unit_from_header(new), "meta": new}
+        changed: dict[str, Any] = {"unit": _storage.unit_from_header(new), "meta": new}
         if any(_storage.is_wcs_keyword(key) for key in edited):
             changed["wcs"] = _storage.wcs_from_header(new)
         if ccd.mask is not None:
@@ -1035,7 +1036,7 @@ class Fits:
 
     @makes_image
     def shift_time(self, amount: Any, unit: str | None = None, key: str = "DATE-OBS",
-                   output_key: str = _timing.KEYS["time"], save_to: str | Path | None = None) -> Fits:
+                   output_key: str = TIMING_KEYS["time"], save_to: str | Path | None = None) -> Fits:
         """Write the header's time, moved by ``amount``, to the header.
 
         ``amount`` is a number in ``unit``, or a quantity such as ``30 * u.min``. ``unit`` is ``"second"``
@@ -1119,7 +1120,7 @@ class Fits:
             values = self.timing(target, location, time, exposure, west_longitude, airmass, scale)
         ccd = self.ccd()
         ccd.meta = _header.copied(ccd.meta)
-        keys = _timing.IRAF_KEYS if iraf_keys else _timing.KEYS
+        keys = IRAF_TIMING_KEYS if iraf_keys else TIMING_KEYS
         comments = dict(_timing.COMMENTS, airmass=_timing.airmass_comment(airmass, scale))
         for name in ("jd", "hjd", "bjd", "airmass"):
             key = keys[name]

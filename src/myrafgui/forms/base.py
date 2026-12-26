@@ -43,9 +43,9 @@ from myrafgui import references, style
 from myrafgui.jobs import Job, JobFunction
 from myrafgui.ui.ui_base_form import Ui_BaseForm
 from myrafgui.widgets import FITS_FILES
-from myraflib import _convert
 from myraflib.config import config
-from myraflib.fitsarray import FitsArray, replace_files
+from myraflib.files import output_file, replace_files
+from myraflib.fitsarray import FitsArray
 from myraflib.protocol import CancelEvent, Progress
 
 if TYPE_CHECKING:
@@ -310,7 +310,7 @@ class BaseForm(ToolWindow):
         if chosen is not None:
             path = references.file_of(chosen[1][0]).parent / path  # that is ``path`` itself when it is a whole path
         with suppress(ValueError):  # :meth:`file` says what is wrong with it
-            return _convert.target(path, self.file_kind)
+            return output_file(path, self.file_kind)
         return path
 
     def file(self) -> Path:
@@ -318,7 +318,7 @@ class BaseForm(ToolWindow):
         path, chosen = self.folder(), self.main.files.targets()
         if path is None:
             raise ValueError("give the file to write in \"Save as\"")
-        _convert.target(path, self.file_kind)  # refuses a folder, and the ending of another kind
+        output_file(path, self.file_kind)  # refuses a folder, and the ending of another kind
         if chosen is not None and path.resolve() in references.files_of(chosen[1]):
             raise ValueError(f"{path.name} is one of the files chosen: give another name")
         return path

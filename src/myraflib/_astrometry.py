@@ -9,7 +9,7 @@
   says which of astroquery's Simbad servers it asks.
 - ``solve_field`` asks astrometry.net (API key required). It uploads only the
   brightest clean sources (1-based x/y, as astrometry.net expects) when there
-  are at least :data:`MIN_SOURCES`; otherwise the image, bzip2-compressed. Only
+  are at least :data:`choices.MIN_SOURCES`; otherwise the image, bzip2-compressed. Only
   the WCS comes back; it is merged into the header.
 
 Network calls go through astroquery, imported when needed.
@@ -34,15 +34,14 @@ from astropy.table import QTable
 from astropy.wcs import WCS
 
 from myraflib import _detection, _sky, _storage, temp
+from myraflib.choices import MIN_SOURCES, simbad_servers
 from myraflib.errors import CoordinateError, SimbadError, SolveError
 from myraflib.tables import position_columns
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
 
-MIN_SOURCES = 10
 MAX_UPLOADED_SOURCES = 200
-SIMBAD_SERVER = "edit.wcs.simbad_server"  # the setting
 
 _simbad_services: dict[str, Any] = {}  # by server, so that a process reads its capabilities only once
 
@@ -183,7 +182,7 @@ def table_positions(table: QTable) -> npt.NDArray[np.float64] | SkyCoord:
         coords = parse_coords(ra=table["ra"], dec=table["dec"])
     else:
         raise KeyError("no x/y, x_centroid/y_centroid, sky or ra/dec columns")
-    known = np.isfinite(Fixer._floats(coords.ra)) & np.isfinite(Fixer._floats(coords.dec))
+    known = np.isfinite(Fixer.floats(coords.ra)) & np.isfinite(Fixer.floats(coords.dec))
     return coords[known].unmasked
 
 
@@ -227,16 +226,9 @@ def _position_table(label: str, xs: npt.NDArray[np.float64], ys: npt.NDArray[np.
 # ----- Simbad -----------------------------------------------------------------------
 
 
-def simbad_servers() -> list[str]:
-    """Return the names of the Simbad servers that can be asked: astroquery's list, which starts with CDS's own."""
-    from astroquery.simbad import conf
-
-    return list(conf.servers_list)
-
-
 def simbad_server(name: str | None = None) -> str:
     """Return the Simbad server to ask: ``name``, or the one in the settings; ``ValueError`` if it is not known."""
-    from myraflib.config import config
+    from myraflib.config import SIMBAD_SERVER, config
 
     server = config.get(SIMBAD_SERVER) if name is None else name
     Checker.choice(SIMBAD_SERVER if name is None else "server", server, simbad_servers())
@@ -348,7 +340,7 @@ def _with_wcs(ccd: CCDData, wcs_header: fits.Header) -> CCDData:
     wcs.pixel_shape = (ccd.shape[1], ccd.shape[0])
     meta = fits.Header(ccd.meta) if ccd.meta else fits.Header()
     further = _storage.further_axes(meta)  # the wavelength of a plane of a cube is not on the sky
-    for keyword in [key for key in meta if _storage._WCS_KEYWORD.match(key) or _storage._DSS_KEYWORD.match(key)]:
+    for keyword in [key for key in meta if _storage.WCS_KEYWORD.match(key) or _storage.DSS_KEYWORD.match(key)]:
         meta.remove(keyword, ignore_missing=True, remove_all=True)
     meta.update(further)
     return CCDData(np.asarray(ccd.data), unit=ccd.unit, meta=meta, wcs=wcs, mask=ccd.mask,

@@ -28,8 +28,8 @@ from myrafgui.canvas import CanvasView, format_number
 from myrafgui.room import LINES, Line
 from myrafgui.viewer import Frame, Viewer, ginga_image, pixel_value, unreadable
 from myrafgui.widgets import ElidedLabel
+from myraflib.files import file_stem
 from myraflib.fits import Fits
-from myraflib.fitsarray import file_stem
 
 logger = logging.getLogger(__name__)
 

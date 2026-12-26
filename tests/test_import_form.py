@@ -17,7 +17,6 @@ from myrafgui.forms import importing  # noqa: E402
 from myrafgui.forms.importing import CUBE, PICTURES, VIDEO, ImportForm  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib import _readers  # noqa: E402
 from myraflib.errors import Cancelled  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
 from myraflib.fitsarray import FitsArray  # noqa: E402
@@ -147,7 +146,7 @@ def test_video_start_is_its_own_date_without_another(form: ImportForm, qtbot: An
 
 def test_video_that_does_not_state_its_frames(form: ImportForm, qtbot: Any, video: Path, tmp_path: Path,
                                               monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(_readers, "video_info", lambda path: (0, None, 8, 6))
+    monkeypatch.setattr(importing, "video_info", lambda path: (0, None, 8, 6))
     _choose(form, qtbot, VIDEO, video)
     assert "no frame rate in the file" in form.form.videoNote.text()
     assert form.ui.summary.text() == "makes one FITS file for each frame"

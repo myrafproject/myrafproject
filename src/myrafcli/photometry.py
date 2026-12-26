@@ -6,7 +6,8 @@ import argparse
 from typing import Any
 
 from myrafcli import _common
-from myrafcli._complete import BACKENDS, CENTER_ALGORITHMS, SKY_ALGORITHMS, attach, header_keys
+from myrafcli._complete import attach, header_keys
+from myraflib.choices import BACKENDS, CENTER_ALGORITHMS, SKY_ALGORITHMS
 
 
 def register(subparsers: Any) -> None:

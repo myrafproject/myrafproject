@@ -10,7 +10,7 @@ from collections.abc import Callable
 import pytest
 
 from myraflib.fits import Fits
-from myraflib.utils import INTERPOLANTS
+from myraflib.choices import INTERPOLANTS
 
 TARGET = 10.0  # seconds, for any one operation
 

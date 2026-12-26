@@ -13,7 +13,7 @@ from astropy.io import fits
 from astropy.nddata import CCDData, InverseVariance, StdDevUncertainty, VarianceUncertainty
 from astropy.wcs import WCS
 
-from myraflib import _calibration, _imcombine, _storage, temp
+from myraflib import _calibration, _imcombine, _storage, choices, temp
 from myraflib.errors import (
     Cancelled, FileFormatError, HeaderKeyError, OverCorrectionError, ShapeMismatchError, UnitMismatchError,
 )
@@ -444,12 +444,12 @@ def _large(folder: Path, count: int = 7, shape: tuple[int, int] = (61, 43)) -> l
 
 
 @pytest.mark.parametrize("workers", [1, 2])
-@pytest.mark.parametrize("reject", _calibration.REJECTIONS)
+@pytest.mark.parametrize("reject", choices.REJECTIONS)
 def test_combine_in_parts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reject: str, workers: int) -> None:
     """As many lines are read at a time as the memory budget allows, and the result stays the same."""
     images = FitsArray.from_paths(_large(tmp_path / "raw"), workers=workers)
     options = {"reject": reject, "nkeep": 3, "lsigma": 1.5, "hsigma": 1.5, "blank": -5.0}
-    scales = _calibration.SCALINGS if workers == 1 else ["mode"]
+    scales = choices.SCALINGS if workers == 1 else ["mode"]
     whole = [images.combine(tmp_path / f"{scale}.fits", scale=scale, **options).ccd() for scale in scales]
     assert images._parts() == [slice(0, 61)]
     load, read = _storage.load, []
@@ -462,7 +462,7 @@ def test_combine_in_parts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rejec
         made = images.combine(tmp_path / "parts.fits", scale=scale, overwrite=True, **options).ccd()
         assert [lines for lines in read if lines is not None] == [part for part in parts for _ in images]
         # all the lines of an image are read only for its level, one image after the other, and of the result
-        assert read.count(None) == (8 if scale in _calibration.STATISTICS and workers == 1 else 1)
+        assert read.count(None) == (8 if scale in choices.STATISTICS and workers == 1 else 1)
         np.testing.assert_array_equal(made.data, expected.data)
         np.testing.assert_array_equal(made.mask, expected.mask)
         assert made.meta["EXPTIME"] == expected.meta["EXPTIME"]
@@ -525,7 +525,8 @@ def test_flat_combine_raises_low_pixels(tmp_path: Path, monkeypatch: pytest.Monk
         paths.append(Fits.from_data_header(data).save(tmp_path / f"{index}.fits").path)
         raised.append(Fits.from_data_header(np.maximum(data, dtype(2))).save(tmp_path / f"r{index}.fits"))
     assert Fits.from_path(str(paths[0])).data().dtype == raised[0].data().dtype == dtype
-    expected = FitsArray(raised).combine(tmp_path / "raised.fits", **{**_calibration.PRESETS["flat"], "scale": scale})
+    options = {**choices.COMBINE_PRESETS["flat"], "scale": scale}
+    expected = FitsArray(raised).combine(tmp_path / "raised.fits", **options)
     images = FitsArray.from_paths(paths, workers=1)
     whole = images.flat_combine(tmp_path / "whole.fits", minreplace=1.5 if dtype is not np.float32 else 2, scale=scale)
     np.testing.assert_array_equal(whole.data(), expected.data())
@@ -594,8 +595,8 @@ def test_combine_can_be_cancelled_during_the_work(tmp_path: Path, monkeypatch: p
     assert len(calls) == 1 and not (tmp_path / "out.fits").exists()
 
 
-@pytest.mark.parametrize("method", _calibration.COMBINE_METHODS)
-@pytest.mark.parametrize("reject", _calibration.REJECTIONS)
+@pytest.mark.parametrize("method", choices.COMBINE_METHODS)
+@pytest.mark.parametrize("reject", choices.REJECTIONS)
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
 def test_a_pixel_without_values_gets_blank(reject: str, method: str) -> None:
     images = _ccds(10, 20, 30, 40)
@@ -621,16 +622,16 @@ def test_combine_errors() -> None:
 def test_the_defaults_written_in_signatures_are_iraf_s(function: Any) -> None:
     empty = inspect.Parameter.empty
     written = {name: each.default for name, each in inspect.signature(function).parameters.items()
-               if name in _calibration.COMBINE and each.default is not empty}
-    assert written and written == {name: _calibration.COMBINE[name] for name in written}
+               if name in choices.COMBINE_OPTIONS and each.default is not empty}
+    assert written and written == {name: choices.COMBINE_OPTIONS[name] for name in written}
     if function in (_calibration.combine, FitsArray.combine):  # the others have only some of the options
-        assert set(written) == set(_calibration.COMBINE)
+        assert set(written) == set(choices.COMBINE_OPTIONS)
 
 
 def test_presets_use_known_options() -> None:
-    assert _calibration.PRESETS["plain"] == _calibration.COMBINE
-    assert {frozenset(preset) for preset in _calibration.PRESETS.values()} == {frozenset(_calibration.COMBINE)}
-    for name, preset in _calibration.PRESETS.items():
+    assert choices.COMBINE_PRESETS["plain"] == choices.COMBINE_OPTIONS
+    assert {frozenset(preset) for preset in choices.COMBINE_PRESETS.values()} == {frozenset(choices.COMBINE_OPTIONS)}
+    for name, preset in choices.COMBINE_PRESETS.items():
         out = _calibration.combine(_ccds(10, 20, 30, 40, EXPTIME=[1.0, 1.0, 1.0, 1.0]), **preset)
         assert out.data.shape == (3, 4), name
 

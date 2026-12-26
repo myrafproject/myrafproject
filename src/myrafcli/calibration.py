@@ -7,7 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from myrafcli import _common
-from myrafcli._complete import CLEAN_TYPES, COMBINE_KINDS, COMBINE_METHODS, FS_MODES, PSF_MODELS, REJECTIONS, SCALINGS
+from myraflib.choices import (
+    CLEAN_TYPES, COMBINE_METHODS, COMBINE_OPTIONS, COMBINE_PRESETS, FS_MODES, PSF_MODELS, REJECTIONS, SCALINGS,
+)
 
 
 def register(subparsers: Any) -> None:
@@ -61,7 +63,7 @@ def register(subparsers: Any) -> None:
         "Combine images into one, like IRAF imcombine, zerocombine, darkcombine and flatcombine.",
         covers=("combine", "zero_combine", "dark_combine", "flat_combine"))
     _common.add_files(parser)
-    parser.add_argument("--kind", choices=COMBINE_KINDS, default="plain",
+    parser.add_argument("--kind", choices=tuple(COMBINE_PRESETS), default="plain",
                         help="IRAF's presets: zero, dark, flat, or plain imcombine (default: plain); "
                              "the options below change the preset")
     parser.add_argument("--method", choices=COMBINE_METHODS, help="how pixels are combined")
@@ -83,7 +85,7 @@ def register(subparsers: Any) -> None:
 
 
 def run_clean(args: argparse.Namespace) -> int:
-    from myraflib._calibration import read_kernel
+    from myraflib.files import read_kernel
 
     psfk = read_kernel(args.psfk) if args.psfk else None
     images = _common.load(args)
@@ -107,9 +109,7 @@ def run_ccdproc(args: argparse.Namespace) -> int:
 
 
 def run_combine(args: argparse.Namespace) -> int:
-    from myraflib._calibration import COMBINE
-
-    options = {name: getattr(args, name) for name in COMBINE if getattr(args, name) is not None}
+    options = {name: getattr(args, name) for name in COMBINE_OPTIONS if getattr(args, name) is not None}
     if args.minreplace is not None:
         if args.kind != "flat":
             raise _common.UsageError("--minreplace is for --kind flat only")

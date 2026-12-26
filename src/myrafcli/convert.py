@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from myrafcli import _common, _complete
+from myrafcli import _common
+from myraflib.choices import FILE_KINDS
 
 
 def register(subparsers: Any) -> None:
@@ -51,7 +52,7 @@ def register(subparsers: Any) -> None:
                                  "Write images as another kind of file: one FITS file, a cube, a video or ADV.",
                                  covers=("save",))
     _common.add_files(parser)
-    parser.add_argument("--to", required=True, choices=_complete.FILE_KINDS,
+    parser.add_argument("--to", required=True, choices=tuple(FILE_KINDS),
                         help="single: one FITS file for each image; multi: one FITS file with all images; cube: a FITS "
                              "cube; mp4, gif: a video; adv: Astronomical Digital Video")
     parser.add_argument("--output", required=True, metavar="PATH",

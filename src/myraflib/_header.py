@@ -267,21 +267,20 @@ def hedit(
     comments: str | Sequence[str] | None = None,
     delete: bool = False,
     value_is_key: bool = False,
-    storage_keywords: Sequence[str] = (),
 ) -> fits.Header:
     """Return a copy of ``header`` with ``keys`` set to ``values`` (or removed with ``delete``), like IRAF ``hedit``.
 
     ``keys``, ``values`` and ``comments`` are one item or lists of the same
     length. ``value_is_key=True`` copies the value of the keyword named in
     ``values``. A keyword to delete that is missing is logged and skipped.
-    Keywords in ``storage_keywords`` are refused, and so is deleting ``HISTORY``,
+    Keywords of the stored array are refused, and so is deleting ``HISTORY``,
     which IRAF does not do either.
     """
     key_list = _keywords(keys)
     if not key_list:
         raise ValueError("give at least one keyword")
     for key in key_list:
-        Checker.editable_keyword(key, storage_keywords)
+        Checker.editable_keyword(key)
     if delete and "HISTORY" in key_list:
         raise ValueError("HISTORY cannot be deleted: it is the record of what was done to the image")
     result = header.copy()

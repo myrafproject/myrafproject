@@ -103,7 +103,7 @@ def add_positions(parser: argparse.ArgumentParser, sky: bool = True) -> None:
 
 def add_resampling(parser: argparse.ArgumentParser) -> None:
     """Add the resampling options of ``shift``, ``rotate`` and ``align``."""
-    from myrafcli._complete import BOUNDARIES, INTERPOLANTS
+    from myraflib.choices import BOUNDARIES, INTERPOLANTS
 
     parser.add_argument("--interpolant", choices=INTERPOLANTS, default="linear",
                         help="interpolant (poly3, poly5, sinc, lsinc and drizzle need --match-iraf; default: linear)")
@@ -168,7 +168,7 @@ def positions(args: argparse.Namespace, required: bool = True) -> Any:
     offset = -1.0 if args.one_based else 0.0
     if args.xy:
         return np.asarray(args.xy, dtype=np.float64) + offset
-    from myraflib._astrometry import parse_coords, table_positions
+    from myraflib.positions import parse_coords, table_positions
     from myraflib.tables import read_table
 
     if getattr(args, "sky", None):
@@ -210,7 +210,7 @@ def write_images(args: argparse.Namespace, images: FitsArray,
         run(images, None)
         note(args, f"changed {len(images)} image(s) in place")
         return 0
-    from myraflib.fitsarray import replace_files
+    from myraflib.files import replace_files
 
     made = (replace_files(args.output_dir, lambda folder: run(images, folder), images) if args.overwrite
             else run(images, args.output_dir))

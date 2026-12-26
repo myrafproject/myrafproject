@@ -28,6 +28,7 @@ from astropy.nddata import CCDData, InverseVariance, NDUncertainty, VarianceUnce
 
 from myraflib import _header, _imcombine, _storage
 from myraflib._ccd import ccd_like
+from myraflib.choices import COMBINE_METHODS, REJECTIONS, SCALINGS, STATISTICS
 from myraflib.errors import HeaderKeyError
 from myraflib.utils import Checker
 
@@ -38,25 +39,7 @@ EXPOSURE_KEYS = ("DARKTIME", "EXPTIME")
 
 Outline = tuple[Mapping[str, Any], tuple[int, ...], u.UnitBase]  # an image's header, shape and unit
 
-COMBINE_METHODS = ("average", "median", "sum")
-REJECTIONS = ("none", "minmax", "avsigclip", "sigclip")
-STATISTICS = ("mode", "median", "mean")  # levels measured on the pixels
-SCALINGS = ("none", *STATISTICS, "exposure")
-
 WORK = 2 ** 18  # values that combine works on at a time; more of them take more memory, and longer
-
-# Every option of combine with IRAF's default (imcombine), then with those of zerocombine, darkcombine and flatcombine;
-# checked against IRAF's parameter files in phase 0. The rest reads them from here. Where they must be written out,
-# in the signatures and in the settings, which have v3's names and numbers, tests compare them with these.
-COMBINE: dict[str, Any] = {"method": "average", "reject": "none", "scale": "none", "nlow": 1, "nhigh": 1, "nkeep": 1,
-                           "lsigma": 3.0, "hsigma": 3.0, "blank": 0.0, "exposure": "EXPTIME"}
-PRESETS: dict[str, dict[str, Any]] = {
-    "plain": COMBINE,
-    "zero": {**COMBINE, "reject": "minmax", "nlow": 0, "nhigh": 1},
-    "dark": {**COMBINE, "reject": "minmax", "nlow": 0, "nhigh": 1, "scale": "exposure"},
-    "flat": {**COMBINE, "reject": "avsigclip", "scale": "mode", "blank": 1.0},
-}
-MINREPLACE = 1.0  # IRAF's ccdproc: the lowest value of a pixel of a flat
 NORMAL_LEVEL = 10  # times minreplace; a flat with a lower median is left as it is: normal pixels would be raised
 
 

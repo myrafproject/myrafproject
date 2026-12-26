@@ -53,7 +53,6 @@ from typing import Any
 import numpy as np
 import numpy.typing as npt
 from astropy import units as u
-from astropy.io import fits
 from astropy.wcs import WCS
 from ginga import ColorDist, cmap
 from ginga.AutoCuts import get_autocuts
@@ -68,11 +67,12 @@ from myrafgui.messages import WORDS, error_text
 from myrafgui.picking import REACH, Overlay, Picker
 from myrafgui.room import LINES, SMALLEST, Room
 from myrafgui.ui.ui_viewer import Ui_Viewer
-from myraflib import _sky, _storage, temp
+from myraflib import temp
 from myraflib.config import config
 from myraflib.errors import CubeError
+from myraflib.files import file_stem
 from myraflib.fits import Fits
-from myraflib.fitsarray import file_stem
+from myraflib.positions import celestial_wcs, ra_dec
 
 logger = logging.getLogger(__name__)
 
@@ -118,16 +118,6 @@ def load_frame(path: Path) -> Frame:
     data = np.asarray(image.data())
     header = image.pure_header()
     return Frame(path, data, celestial_wcs(header), str(header.get("OBJECT", "")).strip())
-
-
-def celestial_wcs(header: fits.Header) -> WCS | None:
-    """Return the header's WCS, or ``None`` when no RA and Dec come from it: no WCS, a broken one, a solar image."""
-    try:
-        wcs = WCS(_storage.two_axes(header), naxis=2)
-        _sky.system(wcs)
-    except Exception:
-        return None
-    return wcs
 
 
 def unreadable(path: Path, exc: Exception) -> str:
@@ -223,7 +213,7 @@ def sky_position(wcs: WCS, x: float, y: float) -> tuple[str, str]:
 
     Both are empty where the projection has no sky (the corners of an all-sky map).
     """
-    sky = _sky.ra_dec(wcs, x, y)
+    sky = ra_dec(wcs, x, y)
     if sky is None:
         return "", ""
     return (sky.ra.to_string(unit=u.hourangle, sep=":", precision=2, pad=True),
