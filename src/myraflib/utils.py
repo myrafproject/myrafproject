@@ -230,11 +230,11 @@ class Fixer:
         if columns:
             if ys is not None:
                 raise ValueError("give a table of positions, or xs and ys, not both")
-            for x_name, y_name in POSITION_COLUMNS:
-                if x_name in columns and y_name in columns:
-                    return Fixer._floats(xs[x_name]), Fixer._floats(xs[y_name])
-            names = ", ".join(f"{x}/{y}" for x, y in POSITION_COLUMNS)
-            raise ValueError(f"the table has no position columns ({names})")
+            pair = Fixer.position_columns(columns)
+            if pair is None:
+                names = ", ".join(f"{x}/{y}" for x, y in POSITION_COLUMNS)
+                raise ValueError(f"the table has no position columns ({names})")
+            return Fixer._floats(xs[pair[0]]), Fixer._floats(xs[pair[1]])
         if ys is not None:
             x_values, y_values = Fixer._floats(xs), Fixer._floats(ys)
             Checker.shape(x_values.shape, y_values.shape, "ys")
@@ -245,6 +245,11 @@ class Fixer:
         if pairs.ndim != 2 or pairs.shape[1] != 2:
             raise ValueError("give xs and ys, a table with x/y columns, or (x, y) pairs")
         return pairs[:, 0].copy(), pairs[:, 1].copy()
+
+    @staticmethod
+    def position_columns(names: Sequence[str]) -> tuple[str, str] | None:
+        """Return which of a table's columns ``names`` have its pixel positions, or ``None`` if there are none."""
+        return next(((x, y) for x, y in POSITION_COLUMNS if x in names and y in names), None)
 
     @staticmethod
     def read_table(path: str | Path) -> QTable:

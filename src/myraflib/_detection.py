@@ -32,6 +32,8 @@ from photutils.segmentation import SegmentationImage, SourceCatalog, SourceFinde
 from photutils.segmentation.deblend import DeblendWarning
 from photutils.utils import NoDetectionsWarning
 
+from myraflib.utils import Fixer
+
 logger = logging.getLogger(__name__)
 
 # SExtractor's default filter (default.conv): a 3x3 pyramid.
@@ -177,6 +179,11 @@ def clean_sources(
     clean = table[keep]
     clean.sort("segment_flux", reverse=True)
     return clean
+
+
+def clean_positions(ccd: CCDData) -> npt.NDArray[np.float64]:
+    """Return the :func:`clean_sources` of ``ccd`` as ``(x, y)`` rows, brightest first (to match images)."""
+    return np.column_stack(Fixer.positions(clean_sources(ccd)))
 
 
 def daofind(

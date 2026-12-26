@@ -482,6 +482,12 @@ def test_fixer_json_value() -> None:
     assert Fixer.json_value("text") == "text"
 
 
+def test_fixer_position_columns() -> None:
+    assert Fixer.position_columns(["y", "id", "x", "x_centroid"]) == ("x", "y")
+    assert Fixer.position_columns(["x", "y", "x_centroid", "y_centroid"]) == ("x_centroid", "y_centroid")
+    assert Fixer.position_columns(["x", "y_centroid", "ra", "dec"]) is None
+
+
 def test_fixer_moved_positions() -> None:
     table = QTable({"x": [1.0] * u.pix, "y": [2.0] * u.pix, "x_centroid": [3.0], "y_centroid": [4.0],
                     "flux": [5.0]})

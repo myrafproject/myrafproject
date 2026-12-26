@@ -597,16 +597,14 @@ def predict_positions(
 
 
 def source_positions(ccd: CCDData) -> FloatArray:
-    """Return the clean sources of ``ccd`` as ``(x, y)`` rows, brightest first (for matching)."""
+    """Return the clean sources of ``ccd`` as ``(x, y)`` rows; none when the image is too small to look for them."""
     from myraflib import _detection
 
     try:
-        table = _detection.clean_sources(ccd)
+        return _detection.clean_positions(ccd)
     except ValueError as exc:  # e.g. an image smaller than the background box
         logger.info("no sources for matching: %s", exc)
         return np.empty((0, 2))
-    return np.column_stack([np.asarray(table["x_centroid"], dtype=np.float64),
-                            np.asarray(table["y_centroid"], dtype=np.float64)]).reshape(-1, 2)
 
 
 def track_frame(

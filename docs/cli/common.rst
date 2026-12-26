@@ -63,7 +63,8 @@ Commands that need positions take them in one of three ways:
 
 - ``--xy 107 519``, a pixel;
 - ``--sky "05:41:00 -02:27:00"``, RA in hours and Dec in degrees, or both in degrees;
-- ``--positions stars.csv``, a table with the columns ``x`` and ``y``, ``x_centroid`` and ``y_centroid``, or ``ra`` and ``dec``.
+- ``--positions stars.csv``, a table with the columns ``x`` and ``y``, ``x_centroid`` and ``y_centroid``, ``sky``, or ``ra`` and
+  ``dec``.
 
 ``--xy`` and ``--sky`` can be repeated.
 

@@ -608,6 +608,19 @@ def test_phot_reads_tables_with_units(capsys: pytest.CaptureFixture[str], star_f
         assert err == f"{table}: left out 1 row(s) without a position\n"
 
 
+def test_the_sky_of_photometry_is_not_a_position(capsys: pytest.CaptureFixture[str], star_file: Path,
+                                                 tmp_path: Path) -> None:
+    measured = Fits.from_path(star_file).photometry([15.0], [12.0])
+    assert {"ra", "dec", "sky"} <= set(measured.colnames)
+    table = tmp_path / "measured.csv"
+    measured["id", "ra", "dec", "sky"].write(table)
+    code, out, err = run(capsys, "phot", str(star_file), "-p", str(table), "-f", "json")
+    assert code == 0, err
+    assert (rows(out)[0]["x"], rows(out)[0]["y"]) == pytest.approx((15, 12), abs=1e-6)
+    code, _, err = run(capsys, "p2s", str(star_file), "-p", str(table))
+    assert code == 2 and f"{table}: it has sky positions, and pixels are needed" in err
+
+
 @pytest.mark.parametrize(("origin", "first"), [([], 15), (["--one-based"], 14)])
 def test_rows_without_a_pixel_are_left_out(capsys: pytest.CaptureFixture[str], star_file: Path, tmp_path: Path,
                                            origin: list[str], first: int) -> None:
@@ -629,7 +642,10 @@ def test_phot_positions_errors(capsys: pytest.CaptureFixture[str], star_file: Pa
     bad = tmp_path / "bad.csv"
     bad.write_text("a,b\n1,2\n")
     code, _, err = run(capsys, "phot", str(star_file), "-p", str(bad))
-    assert code == 2 and "no x/y" in err
+    assert code == 2 and f"{bad}: no x/y" in err
+    bad.write_text("ra,dec\na,b\n")
+    code, _, err = run(capsys, "phot", str(star_file), "-p", str(bad))
+    assert code == 1 and "cannot read the coordinates" in err
     code, _, err = run(capsys, "phot", str(star_file), "-p", str(tmp_path / "missing.csv"))
     assert code == 1 and "no such file" in err
     code, _, err = run(capsys, "phot", str(star_file), "--xy", "1", "1", "--reference", "1")

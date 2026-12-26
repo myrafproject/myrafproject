@@ -33,7 +33,7 @@ from myraflib import (
     _timing,
 )
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
-from myraflib.utils import POSITION_COLUMNS, Checker, Fixer
+from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +222,7 @@ class Fits:
         """
         sky = xs if isinstance(xs, SkyCoord) else None
         columns = getattr(xs, "colnames", None) or []
-        if sky is None and "sky" in columns and not any(x in columns and y in columns for x, y in POSITION_COLUMNS):
+        if sky is None and "sky" in columns and Fixer.position_columns(columns) is None:
             sky = xs["sky"]
         if sky is None:
             return Fixer.positions(xs, ys)

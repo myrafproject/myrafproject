@@ -2,6 +2,7 @@
 
 - ``parse_coords`` reads ``SkyCoord``, values with a unit, numbers in degrees
   and sexagesimal strings (RA in hours, Dec in degrees).
+- ``table_positions`` takes the positions out of a table, as pixels or on the sky.
 - ``pixels_to_skys`` / ``skys_to_pixels`` use the image's WCS (0-based pixels),
   whatever its axes and equinox; the sky is always RA and Dec in ICRS.
 - ``map_to_sky`` lists Simbad objects inside the image; ``simbad_server``
@@ -140,7 +141,9 @@ def _parse_skys(skys: CoordInput) -> SkyCoord:
     if isinstance(skys, SkyCoord):
         return skys.icrs.reshape(-1) if skys.isscalar else skys.icrs.ravel()
     items: list[Any] = [skys] if isinstance(skys, str) else list(skys)  # type: ignore[arg-type]
-    if items and all(isinstance(item, SkyCoord) for item in items):
+    if not items:
+        return _parse_pairs([], [])
+    if all(isinstance(item, SkyCoord) for item in items):
         return SkyCoord([item.icrs for item in items]).ravel()
     if not all(isinstance(item, str) for item in items):
         raise CoordinateError("skys must be SkyCoord or strings like '05:41:00 -02:27:00'")
@@ -155,6 +158,32 @@ def _parse_skys(skys: CoordInput) -> SkyCoord:
         array = np.array(pairs)
         return SkyCoord(array[:, 0], array[:, 1], unit=u.deg, frame="icrs")
     raise CoordinateError("sky positions mix degrees and sexagesimal")
+
+
+def table_positions(table: QTable) -> npt.NDArray[np.float64] | SkyCoord:
+    """Return the positions in a table: pixels as ``(x, y)`` rows, or else sky positions.
+
+    Pixel columns (see ``Fixer.positions``) come first, then ``sky``, then
+    ``ra`` and ``dec``. Numbers in ``sky`` are not positions but the brightness
+    of the sky, as in the tables of photometry. Rows without a position are
+    left out, so there can be fewer positions than rows. Raises ``KeyError``
+    when the table has none of these columns.
+    """
+    names = table.colnames
+    if Fixer.position_columns(names) is not None:
+        pixels = np.column_stack(Fixer.positions(table))
+        return pixels[np.isfinite(pixels).all(axis=1)]
+    sky = table["sky"] if "sky" in names else None
+    if isinstance(sky, SkyCoord):
+        coords = parse_coords(sky)
+    elif sky is not None and sky.dtype.kind in "OSU":
+        coords = parse_coords([text for text in _values(sky, "sky") if text])
+    elif "ra" in names and "dec" in names:
+        coords = parse_coords(ra=table["ra"], dec=table["dec"])
+    else:
+        raise KeyError("no x/y, x_centroid/y_centroid, sky or ra/dec columns")
+    known = np.isfinite(Fixer._floats(coords.ra)) & np.isfinite(Fixer._floats(coords.dec))
+    return coords[known].unmasked
 
 
 def _celestial(ccd: CCDData, label: str = "") -> WCS:

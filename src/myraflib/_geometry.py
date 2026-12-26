@@ -24,7 +24,6 @@ from typing import Any, Literal
 import numpy as np
 import numpy.typing as npt
 from astropy.nddata import CCDData, StdDevUncertainty
-from astropy.table import QTable
 from astropy.wcs import WCS, DistortionLookupTable, Sip
 from scipy import ndimage
 from scipy.signal import convolve2d
@@ -386,11 +385,6 @@ def _zero_based(lookup: Lookup) -> _interp.Mapping:
 # ----- alignment ---------------------------------------------------------------
 
 
-def _positions(table: QTable) -> Matrix:
-    return np.column_stack([np.asarray(table["x_centroid"], dtype=np.float64),
-                            np.asarray(table["y_centroid"], dtype=np.float64)])
-
-
 def star_transform(ccd: CCDData, reference: CCDData) -> tuple[Matrix, Matrix]:
     """Return ``(M, t)`` taking pixel positions on ``ccd`` to the same stars on ``reference``.
 
@@ -398,8 +392,7 @@ def star_transform(ccd: CCDData, reference: CCDData) -> tuple[Matrix, Matrix]:
     their pattern (``_matching``); shift, rotation and scale are found.
     Raises :class:`MatchError` when the patterns cannot be matched.
     """
-    source = _positions(_detection.clean_sources(ccd))
-    target = _positions(_detection.clean_sources(reference))
+    source, target = _detection.clean_positions(ccd), _detection.clean_positions(reference)
     try:
         found, (matched, _) = _matching.find_transform(source, target, kind="similarity")
     except MatchError as exc:

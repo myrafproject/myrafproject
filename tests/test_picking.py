@@ -20,7 +20,7 @@ from myrafgui.compare import CompareViewer  # noqa: E402
 from myrafgui.forms.statistics import StatisticsForm  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.picking import MarkPicker, RectanglePicker  # noqa: E402
-from myrafgui.positions import parse_positions, table_positions  # noqa: E402
+from myrafgui.positions import parse_positions, table_points  # noqa: E402
 from myrafgui.viewer import Viewer, celestial_wcs  # noqa: E402
 from myraflib._photometry import nearest_star  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
@@ -701,7 +701,7 @@ def test_marks_on_images_with_other_axes(window: MainWindow, qtbot: Any, tmp_pat
     if cells[0]:
         right = SkyCoord(120, 10, unit="deg", frame="galactic").icrs
         assert (table["ra"][0].value, table["dec"][0].value) == pytest.approx((right.ra.deg, right.dec.deg))
-        assert _near(table_positions(Table(table)["ra", "dec"], box.picker.wcs), [(49, 49)], 1e-5)
+        assert _near(table_points(Table(table)["ra", "dec"], box.picker.wcs), [(49, 49)], 1e-5)
     else:
         assert table.colnames == ["id", "x", "y"]
 
@@ -720,18 +720,21 @@ def test_the_cli_reads_a_saved_list(window: MainWindow, qtbot: Any, stars: Path,
     assert len([line for line in capsys.readouterr().out.splitlines() if "stars.fits" in line]) == 2
 
 
-def test_parse_and_table_positions(stars: Path) -> None:
+def test_parse_and_table_points(stars: Path) -> None:
     assert parse_positions(" 1 2\n3.5,4\n\n5 ; -6\n7\t8e1") == [(1, 2), (3.5, 4), (5, -6), (7, 80)]
     for text in ("1", "1 2 3", "a b", "12"):
         with pytest.raises(ValueError, match="line 2"):
             parse_positions(f"\n{text}")
     masked = QTable({"x": MaskedColumn([1.0, 2.0, 3.0], mask=[False, True, False]), "y": [4.0, 5.0, np.nan]})
-    assert table_positions(masked, None) == [(1, 4)]
+    assert table_points(masked, None) == [(1, 4)]
     image = Fits.from_path(stars)
     skys = image.pixels_to_skys([5.0], [6.0])["sky"]
     with pytest.raises(ValueError, match="need an image with a WCS"):
-        table_positions(QTable({"sky": skys}), None)
-    assert _near(table_positions(QTable({"sky": skys}), celestial_wcs(image.pure_header())), [(5, 6)], 1e-6)
+        table_points(QTable({"sky": skys}), None)
+    wcs = celestial_wcs(image.pure_header())
+    assert _near(table_points(QTable({"sky": skys}), wcs), [(5, 6)], 1e-6)
+    measured = QTable({"ra": skys.ra, "dec": skys.dec, "sky": [100.0]})  # the sky's brightness, as photometry gives it
+    assert _near(table_points(measured, wcs), [(5, 6)], 1e-6)
 
 
 def test_picking_buttons_follow_the_picker(qtbot: Any, stars: Path) -> None:

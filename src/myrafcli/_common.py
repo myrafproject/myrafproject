@@ -89,8 +89,9 @@ def add_positions(parser: argparse.ArgumentParser, sky: bool = True) -> None:
     parser.add_argument("--xy", nargs=2, type=float, action="append", metavar=("X", "Y"),
                         help="a pixel position (repeat for more)")
     parser.add_argument("--positions", "-p", metavar="TABLE",
-                        help="a table file with x/y (or x_centroid/y_centroid) columns, or ra/dec columns (in "
-                             "degrees unless they have a unit), e.g. written by 'myraf extract --format csv'")
+                        help="a table file with x/y (or x_centroid/y_centroid) columns"
+                             + (", a sky column, or ra/dec columns (in degrees unless they have a unit)" if sky else "")
+                             + ", e.g. written by 'myraf extract --format csv'")
     if sky:
         parser.add_argument("--sky", action="append", metavar="'RA DEC'",
                             help="a sky position, e.g. '05:41:00 -02:27:00' or '85.25 -2.45' (repeat for more)")
@@ -154,8 +155,6 @@ def positions(args: argparse.Namespace, required: bool = True) -> Any:
     """
     import numpy as np
 
-    from myraflib.utils import POSITION_COLUMNS, Fixer
-
     given = [name for name in ("xy", "positions", "sky") if getattr(args, name, None)]
     if len(given) > 1:
         raise UsageError(f"give positions one way, not with {' and '.join('--' + name for name in given)}")
@@ -166,27 +165,20 @@ def positions(args: argparse.Namespace, required: bool = True) -> Any:
     offset = -1.0 if args.one_based else 0.0
     if args.xy:
         return np.asarray(args.xy, dtype=np.float64) + offset
+    from myraflib._astrometry import parse_coords, table_positions
+
     if getattr(args, "sky", None):
-        from myraflib._astrometry import parse_coords
-
         return parse_coords(skys=args.sky)
-    from astropy.table import QTable
-
     table = read_table(args.positions)
-    if any(x in table.colnames and y in table.colnames for x, y in POSITION_COLUMNS):
-        first, second = Fixer.positions(table)
-        table = Fixer.moved_positions(table, offset)
-    elif "ra" in table.colnames and "dec" in table.colnames:
-        from myraflib._astrometry import parse_coords
-
-        sky = parse_coords(ra=table["ra"], dec=table["dec"])
-        first, second, table = sky.ra.deg, sky.dec.deg, QTable({"sky": sky})
-    else:
-        raise UsageError(f"{args.positions}: no x/y, x_centroid/y_centroid or ra/dec columns")
-    known = np.isfinite(first) & np.isfinite(second)
-    if not known.all():
-        note(args, f"{args.positions}: left out {np.sum(~known)} row(s) without a position")
-    return table[known]
+    try:
+        found = table_positions(table)
+    except KeyError as exc:
+        raise UsageError(f"{args.positions}: {exc.args[0]}") from exc
+    if not (isinstance(found, np.ndarray) or hasattr(args, "sky")):
+        raise UsageError(f"{args.positions}: it has sky positions, and pixels are needed (x/y columns)")
+    if len(found) < len(table):
+        note(args, f"{args.positions}: left out {len(table) - len(found)} row(s) without a position")
+    return found + offset if isinstance(found, np.ndarray) else found
 
 
 def read_table(path: str) -> Any:

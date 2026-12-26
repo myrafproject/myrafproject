@@ -92,6 +92,27 @@ def test_parse_coords_lists() -> None:
     both = A.parse_coords([SkyCoord(1, 2, unit="deg"), SkyCoord(3, 4, unit="deg")])
     assert both.ra.deg.tolist() == pytest.approx([1, 3])
     assert A.parse_coords(SkyCoord([1, 2], [3, 4], unit="deg")).shape == (2,)
+    assert A.parse_coords([]).shape == A.parse_coords(ra=[], dec=[]).shape == (0,)
+
+
+def test_table_positions() -> None:
+    sky, other = SkyCoord([1, 2], [3, 4], unit="deg"), {"ra": [5.0, 6.0], "dec": [7.0, 8.0]}
+    pixels = {"x": MaskedColumn([1, 2], mask=[False, True]), "y": [3.0, 4.0]}
+
+    def read(**columns: Any) -> list[list[float]]:
+        found = A.table_positions(QTable(columns))
+        return [[place.ra.deg, place.dec.deg] for place in found] if isinstance(found, SkyCoord) else found.tolist()
+
+    assert read(**pixels, sky=sky, **other) == [[1, 3]]  # pixels first, and the masked row is left out
+    for column in (sky, ["1 3", "2 4"], [b"1 3", b"2 4"], np.array(["1 3", "2 4"], dtype=object)):
+        assert np.allclose(read(sky=column, **other), [[1, 3], [2, 4]])
+    assert np.allclose(read(sky=["1 3", ""]), [[1, 3]]) and read(sky=["", ""]) == []
+    for brightness in ([10.0, 11.0], [10, 11] * u.adu):  # photometry's sky is not a position
+        assert np.allclose(read(sky=brightness, **other), [[5, 7], [6, 8]])
+        with pytest.raises(KeyError, match="no x/y, .* sky or ra/dec columns"):
+            read(sky=brightness)
+    with pytest.raises(CoordinateError, match="cannot read"):
+        read(ra=["a", "b"], dec=["c", "d"])
 
 
 def test_parse_coords_mixes_ways_to_write_dec() -> None:

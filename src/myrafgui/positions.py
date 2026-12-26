@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from astropy import units as u
+from astropy.coordinates import SkyCoord
 from astropy.table import QTable
 from astropy.wcs import WCS
 from PySide6 import QtCore, QtWidgets
@@ -36,9 +37,9 @@ from myrafgui.results import TableModel, export_table
 from myrafgui.ui.ui_positions import Ui_Positions
 from myrafgui.viewer import celestial_wcs, sky_position
 from myraflib import _sky
-from myraflib._astrometry import parse_coords
+from myraflib._astrometry import table_positions
 from myraflib.fits import Fits
-from myraflib.utils import POSITION_COLUMNS, Fixer
+from myraflib.utils import Fixer
 
 if TYPE_CHECKING:
     from myrafgui.forms.base import BaseForm
@@ -65,26 +66,14 @@ def parse_positions(text: str) -> list[Point]:
     return points
 
 
-def table_positions(table: Any, wcs: WCS | None) -> list[Point]:
-    """Return the pixel positions of ``table``, leaving out rows without one.
-
-    Pixel columns are used as they are; without them ``sky``, or ``ra`` and
-    ``dec``, are placed with ``wcs``.
-    """
-    if any(set(pair) <= set(table.colnames) for pair in POSITION_COLUMNS):
-        xs, ys = Fixer.positions(table)
-    else:
-        if "sky" in table.colnames:
-            coords = parse_coords(skys=table["sky"])
-        elif {"ra", "dec"} <= set(table.colnames):
-            coords = parse_coords(ra=table["ra"], dec=table["dec"])
-        else:
-            raise ValueError("no x/y, x_centroid/y_centroid or ra/dec columns")
+def table_points(table: QTable, wcs: WCS | None) -> list[Point]:
+    """Return the pixel positions of ``table``, leaving out rows without one; sky positions are placed with ``wcs``."""
+    found = table_positions(table)
+    if isinstance(found, SkyCoord):
         if wcs is None:
             raise ValueError("RA and Dec need an image with a WCS: open it, or pick on it, first")
-        xs, ys = _sky.to_pixels(wcs, coords)
-    kept = np.isfinite(xs) & np.isfinite(ys)
-    return list(zip(xs[kept].tolist(), ys[kept].tolist(), strict=True))
+        found = np.column_stack(_sky.to_pixels(wcs, found))
+    return [(x, y) for x, y in found[np.isfinite(found).all(axis=1)].tolist()]
 
 
 class PositionsModel(QtCore.QAbstractTableModel):
@@ -296,7 +285,7 @@ class PositionsBox(QtWidgets.QWidget):
 
         def found(result: Any) -> None:
             table, wcs = result
-            points = table_positions(table, None)
+            points = table_points(table, None)
             if points:
                 self._fill(points, path, wcs)
             self.main.show_message(f"Detect: {len(points) or 'no'} star(s) on {path.name}")
@@ -329,7 +318,7 @@ class PositionsBox(QtWidgets.QWidget):
             self.picker.look_at(viewer.frame)
         try:
             table = Fixer.read_table(name)
-            points = table_positions(table, self.picker.wcs)
+            points = table_points(table, self.picker.wcs)
             if not points:
                 raise ValueError("no positions in it")
         except Exception as exc:

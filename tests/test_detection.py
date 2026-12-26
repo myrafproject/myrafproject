@@ -136,6 +136,12 @@ def test_clean_sources_empty() -> None:
     assert len(_detection.clean_sources(ccd, threshold=50)) == 0
 
 
+def test_clean_positions() -> None:
+    ccd = CCDData(_field(stars=[(60.0, 61.0, 10000.0), (140.0, 60.0, 25000.0)]), unit="adu")
+    np.testing.assert_allclose(_detection.clean_positions(ccd), [(140, 60), (60, 61)], atol=0.1)  # brightest first
+    assert _detection.clean_positions(CCDData(np.ones((64, 64)), unit="adu")).shape == (0, 2)
+
+
 # ----- saturation level ---------------------------------------------------------
 
 

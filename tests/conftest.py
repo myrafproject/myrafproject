@@ -137,7 +137,7 @@ def sky_header() -> Callable[..., fits.Header]:
 
 @pytest.fixture
 def sky_tables(tmp_path: Path) -> Callable[[SkyCoord], list[Path]]:
-    """Write tables with these sky positions in ``ra`` and ``dec``, and return the files.
+    """Write tables with these sky positions in ``ra`` and ``dec``, or in ``sky``, and return the files.
 
     There is one for each unit and format, and one for each format with the positions as text. The second row has
     no position: the values that are written there, 0, are masked.
@@ -153,6 +153,12 @@ def sky_tables(tmp_path: Path) -> Callable[[SkyCoord], list[Path]]:
         numbers = QTable([MaskedColumn(np.insert(values, 1, 0.0), mask=missing)
                           for values in (sky.ra.deg, sky.dec.deg)], names=["ra", "dec"])
         paths += [(f"text.{suffix}", words) for suffix in ("ecsv", "csv", "fits", "vot")] + [("numbers.csv", numbers)]
+        both = QTable([MaskedColumn(np.insert(np.char.add(np.char.add(text[0], " "), text[1]), 1, "0"), mask=missing)],
+                      names=["sky"])
+        place = SkyCoord(*(Masked(np.insert(values, 1, 0.0), missing) for values in (sky.ra.deg, sky.dec.deg)),
+                         unit="deg")
+        paths += [(f"sky.{suffix}", QTable({"sky": place})) for suffix in ("ecsv", "fits")]
+        paths += [(f"skytext.{suffix}", both) for suffix in ("ecsv", "csv", "fits", "vot")]
         for name, table in paths:
             table.write(tmp_path / name, **({"format": "votable"} if name.endswith("vot") else {}))
         return [tmp_path / name for name, _ in paths]
