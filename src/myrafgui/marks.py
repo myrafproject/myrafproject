@@ -19,7 +19,7 @@ from PySide6 import QtCore
 
 from myrafgui.picking import draw_marks
 from myrafgui.references import file_of
-from myraflib.utils import Fixer
+from myraflib.tables import position_columns
 
 COLOURS = ("deepskyblue", "magenta", "yellow", "tomato")  # one for each table with marks, then again
 
@@ -27,10 +27,10 @@ COLOURS = ("deepskyblue", "magenta", "yellow", "tomato")  # one for each table w
 IMAGE_COLUMNS = ("image", "file")  # which image a row is of: photometry's tables call it file
 
 
-def position_columns(names: Sequence[str]) -> tuple[str, str, str] | None:
+def mark_columns(names: Sequence[str]) -> tuple[str, str, str] | None:
     """Return the columns with the image and the pixel position, or ``None`` for a table without them."""
     image = next((name for name in IMAGE_COLUMNS if name in names), None)
-    pair = Fixer.position_columns(names)
+    pair = position_columns(names)
     return None if image is None or pair is None else (image, *pair)
 
 

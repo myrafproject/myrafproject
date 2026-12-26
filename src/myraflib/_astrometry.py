@@ -35,6 +35,7 @@ from astropy.wcs import WCS
 
 from myraflib import _detection, _sky, _storage, temp
 from myraflib.errors import CoordinateError, SimbadError, SolveError
+from myraflib.tables import position_columns
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
@@ -170,7 +171,7 @@ def table_positions(table: QTable) -> npt.NDArray[np.float64] | SkyCoord:
     when the table has none of these columns.
     """
     names = table.colnames
-    if Fixer.position_columns(names) is not None:
+    if position_columns(names) is not None:
         pixels = np.column_stack(Fixer.positions(table))
         return pixels[np.isfinite(pixels).all(axis=1)]
     sky = table["sky"] if "sky" in names else None

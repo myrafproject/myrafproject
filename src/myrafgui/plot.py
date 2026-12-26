@@ -19,7 +19,7 @@ from PySide6 import QtWidgets
 
 from myrafgui import style
 from myrafgui.ui.ui_plot import Ui_Plot
-from myraflib.utils import Fixer
+from myraflib.tables import plain_table
 
 ROW = "row"  # the X choice that is not a column: 1, 2, 3...
 POINTS, LINE, HISTOGRAM = range(3)  # the Kind box's rows
@@ -37,7 +37,7 @@ class PlotWindow(QtWidgets.QWidget):
         self.values: dict[str, npt.NDArray[Any]] = {ROW: np.arange(1, len(table) + 1)}
         self.magnitudes: set[str] = set()
         times = {name for name in table.colnames if isinstance(table[name], Time)}
-        plain = Fixer.plain_table(table)
+        plain = plain_table(table)
         for name in plain.colnames:
             self._add(name, plain[name], name in times)
         numbers = [name for name in self.values if name != ROW and name not in times]

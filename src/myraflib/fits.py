@@ -36,6 +36,7 @@ from myraflib import (
 from myraflib._ccd import ccd_like
 from myraflib._operation import makes_image
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
+from myraflib.tables import position_columns
 from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
@@ -263,7 +264,7 @@ class Fits:
         """
         sky = xs if isinstance(xs, SkyCoord) else None
         columns = getattr(xs, "colnames", None) or []
-        if sky is None and "sky" in columns and Fixer.position_columns(columns) is None:
+        if sky is None and "sky" in columns and position_columns(columns) is None:
             sky = xs["sky"]
         if sky is None:
             return Fixer.positions(xs, ys)

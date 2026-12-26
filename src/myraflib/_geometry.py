@@ -32,7 +32,7 @@ from myraflib import _detection, _interp, _matching, _sky
 from myraflib._ccd import ccd_like, std_of
 from myraflib._storage import INTEGER_TYPES, LOOKUP_TABLES
 from myraflib.errors import Advice, MatchError, MYRafError
-from myraflib.utils import Checker, Fixer
+from myraflib.utils import Checker
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ def _gather(
 ) -> npt.NDArray[np.generic]:
     """Copy pixels at whole positions, applying the boundary mode."""
     height, width = array.shape
-    out = array[Fixer.boundary_index(rows, height, boundary), Fixer.boundary_index(cols, width, boundary)]
+    out = array[_interp.boundary_index(rows, height, boundary), _interp.boundary_index(cols, width, boundary)]
     if boundary == "constant":
         outside = (rows < 0) | (rows >= height) | (cols < 0) | (cols >= width)
         if np.any(outside):

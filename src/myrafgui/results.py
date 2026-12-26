@@ -31,10 +31,10 @@ import numpy.typing as npt
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import style
-from myrafgui.marks import TableMarks, position_columns
+from myrafgui.marks import TableMarks, mark_columns
 from myrafgui.ui.ui_results import Ui_Results
 from myrafgui.widgets import ask_where
-from myraflib.utils import Fixer
+from myraflib.tables import origin_note, plain_table
 
 if TYPE_CHECKING:
     from myrafgui.forms.photometry import PhotometryForm
@@ -80,7 +80,7 @@ class TableModel(QtCore.QAbstractTableModel):
     def __init__(self, table: Any, parent: QtCore.QObject | None = None) -> None:
         super().__init__(parent)
         self.table = table
-        self.plain = Fixer.plain_table(table)
+        self.plain = plain_table(table)
         self.names: list[str] = list(self.plain.colnames)
         self.values: list[npt.NDArray[Any]] = []
         self.missing: list[npt.NDArray[np.bool_]] = []  # masked cells, shown empty
@@ -245,7 +245,7 @@ class TableModel(QtCore.QAbstractTableModel):
         _, name = FORMATS[path.suffix.lower()]
         table = (self.table if name == "ascii.ecsv" else self.plain)[self.rows]
         if name == "ascii.csv":
-            note = Fixer.origin_note(table)
+            note = origin_note(table)
             with path.open("w", encoding="utf-8", newline="") as stream:
                 stream.write(f"# {note}\n" if note else "")
                 table.write(stream, format=name)
@@ -325,7 +325,7 @@ class ResultWindow(QtWidgets.QWidget):
         """Offer marks and Show for a table with images and pixel positions; hide their buttons for others."""
         self.marks: TableMarks | None = None
         self.changed_images: set[Path] = set()  # written since the table was made
-        ui, columns = self.ui, position_columns(self.model.names)
+        ui, columns = self.ui, mark_columns(self.model.names)
         for button in (ui.marksButton, ui.showButton, ui.photometryButton):
             button.setVisible(columns is not None)
         if columns is None:
@@ -434,7 +434,7 @@ class ResultWindow(QtWidgets.QWidget):
     def _summary(self) -> None:
         shown, total = len(self.model.rows), len(self.model.plain)
         text = f"{shown} of {total} rows" if shown != total else f"{total} row" + ("" if total == 1 else "s")
-        if Fixer.origin_note(self.model.plain):
+        if origin_note(self.model.plain):
             text += " · positions count from 0"
         if self.changed_images:
             text += f" · {len(self.changed_images)} image(s) changed since"

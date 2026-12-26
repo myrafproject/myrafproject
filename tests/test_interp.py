@@ -457,3 +457,21 @@ def test_geotran_constant_boundary_and_other_shape() -> None:
 
     out = _interp.geotran(data, outside, (12, 15), "linear", "constant", 7.0)
     assert out.shape == (12, 15) and np.all(out == 7.0)
+
+
+@pytest.mark.parametrize(("boundary", "expected"), [
+    ("nearest", [0, 0, 0, 1, 2, 3, 3, 3]),
+    ("constant", [0, 0, 0, 1, 2, 3, 3, 3]),  # filled with the constant afterwards
+    ("wrap", [2, 3, 0, 1, 2, 3, 0, 1]),
+    ("reflect", [2, 1, 0, 1, 2, 3, 2, 1]),  # mirrored about the edge pixel
+])
+def test_boundary_index(boundary: str, expected: list[int]) -> None:
+    index = np.arange(-2, 6, dtype=np.int64)
+    assert _interp.boundary_index(index, 4, boundary).tolist() == expected
+
+
+def test_boundary_index_single_pixel_axis() -> None:
+    index = np.array([-3, 0, 4], dtype=np.int64)
+    with np.errstate(all="raise"):  # no division by 0
+        for boundary in ("nearest", "wrap", "reflect"):
+            assert _interp.boundary_index(index, 1, boundary).tolist() == [0, 0, 0]

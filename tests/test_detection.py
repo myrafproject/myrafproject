@@ -13,7 +13,7 @@ from photutils.background import Background2D
 from myraflib import _detection
 from myraflib.fits import Fits
 from myraflib.fitsarray import FitsArray
-from myraflib.utils import Fixer
+from myraflib.tables import plain_table
 
 SIGMA_PSF = 1.5  # FWHM ~3.5 px
 STARS = [  # x, y, total flux
@@ -228,7 +228,7 @@ def test_a_batch_may_mix_images_with_and_without_a_wcs() -> None:
     images = FitsArray([_one_star(), _one_star(sky=True)])
     table = images.extract(threshold=8)
     assert table.colnames[1:] == images[1].extract(threshold=8).colnames
-    plain = Fixer.plain_table(table)
+    plain = plain_table(table)
     assert plain["sky_centroid_ra"].mask.tolist() == [True, False]  # missing, not 0
     assert plain["sky_centroid_ra"][1] == pytest.approx(10) and plain["sky_centroid_dec"][1] == pytest.approx(20)
     without = FitsArray([_one_star(), _one_star()]).extract(threshold=8)

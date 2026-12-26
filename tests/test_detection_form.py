@@ -15,7 +15,7 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 from myrafgui import app  # noqa: E402
 from myrafgui.forms.detection import BACKGROUND, DAOFIND, EXTRACT, DetectionForm  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
-from myrafgui.marks import COLOURS, Layers, TableMarks, position_columns  # noqa: E402
+from myrafgui.marks import COLOURS, Layers, TableMarks, mark_columns  # noqa: E402
 from myrafgui.results import ResultWindow  # noqa: E402
 from myrafgui.viewer import Viewer  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
@@ -385,9 +385,9 @@ def test_marks_menu(window: MainWindow, qtbot: Any, monkeypatch: pytest.MonkeyPa
 
 
 def test_position_columns_and_colours() -> None:
-    assert position_columns(["image", "x", "y"]) == ("image", "x", "y")
-    assert position_columns(["file", "x", "y", "x_centroid", "y_centroid"]) == ("file", "x_centroid", "y_centroid")
-    assert position_columns(["x", "y"]) is None and position_columns(["image", "x"]) is None
+    assert mark_columns(["image", "x", "y"]) == ("image", "x", "y")
+    assert mark_columns(["file", "x", "y", "x_centroid", "y_centroid"]) == ("file", "x_centroid", "y_centroid")
+    assert mark_columns(["x", "y"]) is None and mark_columns(["image", "x"]) is None
     layers = Layers()
     tables = [TableMarks(np.array(["a.fits"]), np.array([1.0]), np.array([np.nan]), ["1"])
               for _ in range(len(COLOURS) + 1)]

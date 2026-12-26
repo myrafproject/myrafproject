@@ -30,8 +30,7 @@ from myrafgui.forms.settings import API_KEY, SettingsWindow, usable_folder  # no
 from myrafgui.forms.wcs import WcsForm  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
 from myrafgui.widgets import Toaster  # noqa: E402
-from myraflib.config import SETTINGS_FILE, config  # noqa: E402
-from myraflib.utils import Fixer  # noqa: E402
+from myraflib.config import SETTINGS_FILE, config, flatten  # noqa: E402
 
 SERVER = "edit.wcs.simbad_server"
 GROUP, ROLE = QtGui.QPalette.ColorGroup, QtGui.QPalette.ColorRole
@@ -137,7 +136,7 @@ def test_a_change_is_stored_at_once_and_told(window: MainWindow, qtbot: Any, key
     change, value = CHANGES[key]
     change(form.ui, qtbot)
     assert config.get(key) == value and told == [key]
-    now = Fixer.flatten(config.settings())
+    now = flatten(config.settings())
     assert {name for name in now if now[name] != config.default(name)} - {BOUNDARY} == {key} - {BOUNDARY}
 
 

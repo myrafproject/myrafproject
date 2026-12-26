@@ -158,6 +158,43 @@ def _default_folder() -> Path:
     return home / "MYRaf"
 
 
+def flatten(tree: dict[str, Any], prefix: str = "") -> dict[str, Any]:
+    """Return a nested dict as one level with dotted keys: ``{"a": {"b": 1}}`` -> ``{"a.b": 1}``."""
+    flat: dict[str, Any] = {}
+    for key, value in tree.items():
+        name = f"{prefix}{key}"
+        if isinstance(value, dict):
+            flat.update(flatten(value, f"{name}."))
+        else:
+            flat[name] = value
+    return flat
+
+
+def merge(base: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of ``base`` updated with ``update``, nested dicts merged; keys only in ``update`` kept."""
+    merged = copy.deepcopy(base)
+    for key, value in update.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def difference(tree: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
+    """Return what of ``tree`` is not in ``base``, or has another value there; groups with nothing left are out."""
+    left: dict[str, Any] = {}
+    for key, value in tree.items():
+        other = base.get(key)
+        if isinstance(value, dict) and isinstance(other, dict):
+            value = difference(value, other)
+            if value:
+                left[key] = value
+        elif key not in base or value != other:
+            left[key] = value
+    return left
+
+
 class Config:
     """The settings and the observatories. Use ``config``, the one there is."""
 
@@ -228,7 +265,7 @@ class Config:
 
         The names are those in the file; :meth:`values` has the names to use.
         """
-        return Fixer.merge(DEFAULT_SETTINGS, self._fitting(self._changed(), DEFAULT_SETTINGS))
+        return merge(DEFAULT_SETTINGS, self._fitting(self._changed(), DEFAULT_SETTINGS))
 
     def _changed(self) -> dict[str, Any]:
         """Return the settings in the file that somebody has changed.
@@ -239,11 +276,11 @@ class Config:
         """
         stored = self._read(SETTINGS_FILE, {})
         defaults = stored.pop(WRITTEN_WITH, None)
-        return Fixer.difference(stored, defaults if isinstance(defaults, dict) else {})
+        return difference(stored, defaults if isinstance(defaults, dict) else {})
 
     def _store(self, changed: dict[str, Any]) -> None:
         """Write the settings file: see :meth:`_changed`."""
-        self._write(SETTINGS_FILE, {**Fixer.merge(DEFAULT_SETTINGS, changed), WRITTEN_WITH: DEFAULT_SETTINGS})
+        self._write(SETTINGS_FILE, {**merge(DEFAULT_SETTINGS, changed), WRITTEN_WITH: DEFAULT_SETTINGS})
 
     def _fitting(self, stored: dict[str, Any], defaults: dict[str, Any], prefix: str = "") -> dict[str, Any]:
         """Return what is ``stored`` without the values that their settings cannot have; the log names those.
@@ -279,11 +316,11 @@ class Config:
 
     def keys(self) -> list[str]:
         """Return the names of all the settings, then the short names some have (``api_key``)."""
-        return sorted(self._named(Fixer.flatten(DEFAULT_SETTINGS))) + sorted(ALIASES)
+        return sorted(self._named(flatten(DEFAULT_SETTINGS))) + sorted(ALIASES)
 
     def values(self) -> dict[str, Any]:
         """Return every setting by its name: those that were changed, and the defaults of the others."""
-        return self._named(Fixer.flatten(self.settings()))
+        return self._named(flatten(self.settings()))
 
     @staticmethod
     def _named(stored: dict[str, Any]) -> dict[str, Any]:
@@ -294,7 +331,7 @@ class Config:
     def _key(self, key: str) -> str:
         """Return the name in the file of the setting ``key``, which may also be that name."""
         stored = {**ALIASES, **RENAMED}.get(key, key)
-        if stored not in Fixer.flatten(DEFAULT_SETTINGS):
+        if stored not in flatten(DEFAULT_SETTINGS):
             Checker.choice("key", key, self.keys())
         return stored
 
@@ -307,7 +344,7 @@ class Config:
 
     def default(self, key: str) -> Any:
         """Return the default of the setting ``key``, whatever is stored."""
-        return copy.deepcopy(Fixer.flatten(DEFAULT_SETTINGS)[self._key(key)])
+        return copy.deepcopy(flatten(DEFAULT_SETTINGS)[self._key(key)])
 
     def set(self, key: str, value: Any) -> Any:
         """Store the setting ``key`` and return what was stored: ``value`` as the type its default has.

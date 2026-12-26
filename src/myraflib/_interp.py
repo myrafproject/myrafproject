@@ -60,7 +60,7 @@ from dataclasses import dataclass
 import numpy as np
 import numpy.typing as npt
 
-from myraflib.utils import INTERPOLANTS, Checker, Fixer
+from myraflib.utils import INTERPOLANTS, Checker
 
 Array = npt.NDArray[np.float32]
 Index = npt.NDArray[np.int64]
@@ -865,14 +865,32 @@ def whole_shift(x_shift: float, y_shift: float, interpolant: str, shape: tuple[i
     return None
 
 
+def boundary_index(index: npt.NDArray[np.int64], size: int, boundary: str) -> npt.NDArray[np.int64]:
+    """Return whole-pixel indices outside ``0..size-1`` moved back inside, as the boundary mode says.
+
+    ``wrap`` wraps around, ``reflect`` mirrors about the edge pixel, and
+    ``nearest`` (also used for ``constant``, whose pixels are filled
+    afterwards) takes the closest edge pixel.
+    """
+    if boundary == "wrap":
+        return np.mod(index, size)
+    if boundary == "reflect":
+        if size == 1:
+            return np.zeros_like(index)
+        period = 2 * (size - 1)
+        folded = np.mod(index, period)
+        return np.where(folded < size, folded, period - folded)
+    return np.clip(index, 0, size - 1)
+
+
 def _subraster(data: Array, col1: int, col2: int, line1: int, line2: int, boundary: str,
                constant: float) -> Array:
     """IRAF ``imgs2r`` with boundary extension: 1-based inclusive columns and lines, float32."""
     nlines, ncols = data.shape
     rows = np.arange(line1 - 1, line2)
     cols = np.arange(col1 - 1, col2)
-    block = data[Fixer.boundary_index(rows, nlines, boundary)[:, None],
-                 Fixer.boundary_index(cols, ncols, boundary)[None, :]].astype(np.float32)
+    block = data[boundary_index(rows, nlines, boundary)[:, None],
+                 boundary_index(cols, ncols, boundary)[None, :]].astype(np.float32)
     if boundary == "constant":
         outside = ((rows < 0) | (rows >= nlines))[:, None] | ((cols < 0) | (cols >= ncols))[None, :]
         block[outside] = F32(constant)

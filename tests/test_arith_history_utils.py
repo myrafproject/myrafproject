@@ -408,33 +408,6 @@ def test_fixer_positions_single_and_errors() -> None:
         Fixer.positions([1, 2], [1])
 
 
-def test_fixer_flatten_and_merge() -> None:
-    assert Fixer.flatten({"a": {"b": 1, "c": {"d": [2]}}, "e": 3}) == {"a.b": 1, "a.c.d": [2], "e": 3}
-    assert Fixer.flatten({}) == {}
-    base = {"a": {"b": 1, "c": 2}, "d": [1]}
-    merged = Fixer.merge(base, {"a": {"b": 9, "x": 0}, "y": {"z": 1}, "d": [5]})
-    assert merged == {"a": {"b": 9, "c": 2, "x": 0}, "d": [5], "y": {"z": 1}}
-    assert base == {"a": {"b": 1, "c": 2}, "d": [1]}  # the base is not changed
-    assert Fixer.merge({"a": {"b": 1}}, {"a": 5}) == {"a": 5}
-
-
-@pytest.mark.parametrize(("boundary", "expected"), [
-    ("nearest", [0, 0, 0, 1, 2, 3, 3, 3]),
-    ("constant", [0, 0, 0, 1, 2, 3, 3, 3]),  # filled with the constant afterwards
-    ("wrap", [2, 3, 0, 1, 2, 3, 0, 1]),
-    ("reflect", [2, 1, 0, 1, 2, 3, 2, 1]),  # mirrored about the edge pixel
-])
-def test_fixer_boundary_index(boundary: str, expected: list[int]) -> None:
-    index = np.arange(-2, 6, dtype=np.int64)
-    assert Fixer.boundary_index(index, 4, boundary).tolist() == expected
-
-
-def test_fixer_boundary_index_single_pixel_axis() -> None:
-    index = np.array([-3, 0, 4], dtype=np.int64)
-    for boundary in ("nearest", "wrap", "reflect"):
-        assert Fixer.boundary_index(index, 1, boundary).tolist() == [0, 0, 0]
-
-
 @pytest.mark.parametrize(("text", "expected"), [
     ("3", 3), (" -2.5 ", -2.5), ("1e3", 1000.0), ("True", True), ("false", False), ("EXPTIME", "EXPTIME"),
     ("30s", "30s"),
@@ -442,55 +415,3 @@ def test_fixer_boundary_index_single_pixel_axis() -> None:
 def test_fixer_text_value(text: str, expected: Any) -> None:
     value = Fixer.text_value(text)
     assert value == expected and type(value) is type(expected)
-
-
-def test_fixer_plain_table() -> None:
-    table = QTable({
-        "image": ["a", "b"],
-        "x": [1.0, 2.0] * u.pix,
-        "sky": SkyCoord([10.0, 20.0], [1.0, 2.0], unit="deg"),
-        "other": SkyCoord([30.0, 40.0], [3.0, 4.0], unit="deg"),
-        "datetime": Time(["2020-01-01T00:00:00", "2020-01-02T00:00:00"]),
-        "same": np.array([1.5, 2.5], dtype=object),
-        "mixed": np.array([30, "30s"], dtype=object),
-    })
-    table["missing"] = np.ma.MaskedArray(np.array(["x", None], dtype=object), mask=[False, True])
-    plain = Fixer.plain_table(table)
-    assert plain.colnames == ["image", "x", "ra", "dec", "other_ra", "other_dec", "datetime", "same", "mixed",
-                              "missing"]
-    assert plain["x"].unit == u.pix and plain["x"].tolist() == [1.0, 2.0]
-    assert plain["ra"].tolist() == [10.0, 20.0] and plain["other_dec"].tolist() == [3.0, 4.0]
-    assert plain["datetime"][0] == "2020-01-01T00:00:00.000"
-    assert plain["same"].dtype == np.float64
-    assert plain["mixed"].tolist() == ["30", "30s"]
-    assert plain["missing"].mask.tolist() == [False, True]
-
-
-def test_fixer_plain_table_masked_quantity() -> None:
-    from astropy.utils.masked import Masked
-
-    table = QTable({"flux": Masked([1.0, 2.0] * u.adu, mask=[False, True])})
-    plain = Fixer.plain_table(table)
-    assert plain["flux"].unit == u.adu and plain["flux"].mask.tolist() == [False, True]
-
-
-def test_fixer_json_value() -> None:
-    assert Fixer.json_value(np.int64(3)) == 3 and type(Fixer.json_value(np.int64(3))) is int
-    assert Fixer.json_value(np.float64("nan")) is None
-    assert Fixer.json_value(np.ma.masked) is None
-    assert Fixer.json_value(b"text") == "text"
-    assert Fixer.json_value("text") == "text"
-
-
-def test_fixer_position_columns() -> None:
-    assert Fixer.position_columns(["y", "id", "x", "x_centroid"]) == ("x", "y")
-    assert Fixer.position_columns(["x", "y", "x_centroid", "y_centroid"]) == ("x_centroid", "y_centroid")
-    assert Fixer.position_columns(["x", "y_centroid", "ra", "dec"]) is None
-
-
-def test_fixer_moved_positions() -> None:
-    table = QTable({"x": [1.0] * u.pix, "y": [2.0] * u.pix, "x_centroid": [3.0], "y_centroid": [4.0],
-                    "flux": [5.0]})
-    moved = Fixer.moved_positions(table, 1)
-    assert moved["x"].unit == u.pix and moved["x"].value.tolist() == [2.0] and moved["y_centroid"].tolist() == [5.0]
-    assert moved["flux"].tolist() == [5.0] and table["x"][0] == 1.0 * u.pix  # the original is unchanged

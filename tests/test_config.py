@@ -16,7 +16,7 @@ from astropy.coordinates.sites import UnknownSiteException
 from astropy.io import fits
 
 from myraflib import _timing, config as config_module
-from myraflib.config import DEFAULT_SETTINGS, EXTRACT, RENAMED, UNUSED, Config, config
+from myraflib.config import DEFAULT_SETTINGS, EXTRACT, RENAMED, UNUSED, Config, config, difference, flatten, merge
 from myraflib.errors import ConfigError
 from myraflib.fits import Fits
 from myraflib.utils import Fixer
@@ -125,7 +125,7 @@ def test_the_defaults_of_a_later_version_arrive(config_folder: Path, monkeypatch
     stored = json.loads(path.read_text())
     assert {**DEFAULT_SETTINGS, "workers": 3, "defaults": DEFAULT_SETTINGS} == stored  # MYRaf 3 needs them all
 
-    later = Fixer.merge(DEFAULT_SETTINGS, {"workers": 8, "display": {"interval": 200}, "temp": {"low_free": 0.3}})
+    later = merge(DEFAULT_SETTINGS, {"workers": 8, "display": {"interval": 200}, "temp": {"low_free": 0.3}})
     monkeypatch.setattr(config_module, "DEFAULT_SETTINGS", later)
     assert config.settings() == {**later, "workers": 3}  # only what was changed stays
     stored["ZMag"] = 21  # MYRaf 3 changes a setting: it writes back all that it has read
@@ -142,7 +142,7 @@ def test_the_defaults_of_a_later_version_arrive(config_folder: Path, monkeypatch
 def test_a_file_of_version_3_counts_as_a_whole(config_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     config_folder.mkdir(parents=True)
     (config_folder / "settings.json").write_text(json.dumps({"ZMag": 25, "display": {"interval": 100}}))
-    later = Fixer.merge(DEFAULT_SETTINGS, {"display": {"interval": 200}, "workers": 8})
+    later = merge(DEFAULT_SETTINGS, {"display": {"interval": 200}, "workers": 8})
     monkeypatch.setattr(config_module, "DEFAULT_SETTINGS", later)
     assert (config.get("display.interval"), config.get("workers")) == (100, 8)
     config.set("ZMag", 21)
@@ -198,7 +198,7 @@ def test_a_value_of_the_wrong_kind_counts_as_not_stored(config_folder: Path, cap
     value = config.set(key, config.default(key))
     stored = json.loads(path.read_text())
     assert stored.pop("defaults") == DEFAULT_SETTINGS
-    assert Fixer.flatten(stored) == {**Fixer.flatten(DEFAULT_SETTINGS), "ZMag": 21, "display.interval": 250}
+    assert flatten(stored) == {**flatten(DEFAULT_SETTINGS), "ZMag": 21, "display.interval": 250}
     assert config.get(key) == value and len(caplog.messages) == 1  # ...and setting this one is
 
 
@@ -228,7 +228,7 @@ def test_keys() -> None:
     keys = config.keys()
     assert "edit.wcs.astrometry_apikey" in keys and "api_key" in keys and "display" not in keys
     assert set(config.values()) == set(keys) - {"api_key"} and len(set(keys)) == len(keys)
-    stored = Fixer.flatten(DEFAULT_SETTINGS)
+    stored = flatten(DEFAULT_SETTINGS)
     assert set(RENAMED.values()) | set(UNUSED) == set(stored) - set(keys)  # of the names in the file
     assert set(RENAMED) == set(config.values()) - set(stored)
 
@@ -241,7 +241,7 @@ def test_a_setting_with_a_clearer_name_than_in_the_file(config_folder: Path, nam
     assert config.default(old) == default == config.get(new) and value != default
     config.set(new, str(value))
     assert config.get(new) == config.get(old) == config.values()[new] == value and old not in config.values()
-    stored = Fixer.flatten(json.loads((config_folder / "settings.json").read_text()))
+    stored = flatten(json.loads((config_folder / "settings.json").read_text()))
     assert stored[old] == value and new not in stored  # MYRaf 3 finds its own name
     config.set(old, value + 1)
     assert config.get(new) == value + 1
@@ -263,20 +263,30 @@ def test_the_clearer_name_in_the_file_is_not_used(config_folder: Path, caplog: p
 
 def test_settings_that_only_v3_uses_stay_in_the_file(config_folder: Path) -> None:
     config.set("workers", 3)
-    stored = Fixer.flatten(json.loads((config_folder / "settings.json").read_text()))
+    stored = flatten(json.loads((config_folder / "settings.json").read_text()))
     assert set(UNUSED) <= set(stored) and not set(UNUSED) & set(config.keys())
     with pytest.raises(ValueError, match="is not valid") as error:
         config.get("nope")
     assert "n_pixels" in str(error.value) and "maximum_area" not in str(error.value)
 
 
-def test_fixer_difference() -> None:
+def test_flatten_and_merge() -> None:
+    assert flatten({"a": {"b": 1, "c": {"d": [2]}}, "e": 3}) == {"a.b": 1, "a.c.d": [2], "e": 3}
+    assert flatten({}) == {}
+    base = {"a": {"b": 1, "c": 2}, "d": [1]}
+    merged = merge(base, {"a": {"b": 9, "x": 0}, "y": {"z": 1}, "d": [5]})
+    assert merged == {"a": {"b": 9, "c": 2, "x": 0}, "d": [5], "y": {"z": 1}}
+    assert base == {"a": {"b": 1, "c": 2}, "d": [1]}  # the base is not changed
+    assert merge({"a": {"b": 1}}, {"a": 5}) == {"a": 5}
+
+
+def test_difference() -> None:
     base = {"a": 1, "group": {"b": 2, "c": [3.0]}, "other": {"d": 4}}
     tree = {"a": 1.0, "group": {"b": 5, "c": [3]}, "other": {"d": 4}, "new": {"e": {}}}
-    left = Fixer.difference(tree, base)
-    assert left == {"group": {"b": 5}, "new": {"e": {}}} and Fixer.merge(base, left) == tree
-    assert Fixer.difference(tree, {}) == tree and Fixer.difference(tree, tree) == {}
-    assert Fixer.difference({"group": 5, "a": {}}, base) == {"group": 5, "a": {}}  # a value for a group, and back
+    left = difference(tree, base)
+    assert left == {"group": {"b": 5}, "new": {"e": {}}} and merge(base, left) == tree
+    assert difference(tree, {}) == tree and difference(tree, tree) == {}
+    assert difference({"group": 5, "a": {}}, base) == {"group": 5, "a": {}}  # a value for a group, and back
 
 
 def test_fixer_like() -> None:

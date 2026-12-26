@@ -39,7 +39,7 @@ from myrafgui.viewer import celestial_wcs, sky_position
 from myraflib import _sky
 from myraflib._astrometry import table_positions
 from myraflib.fits import Fits
-from myraflib.utils import Fixer
+from myraflib.tables import read_table
 
 if TYPE_CHECKING:
     from myrafgui.forms.base import BaseForm
@@ -317,7 +317,7 @@ class PositionsBox(QtWidgets.QWidget):
         if self.picker.path is None and viewer is not None and viewer.frame is not None:
             self.picker.look_at(viewer.frame)
         try:
-            table = Fixer.read_table(name)
+            table = read_table(name)
             points = table_points(table, self.picker.wcs)
             if not points:
                 raise ValueError("no positions in it")

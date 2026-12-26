@@ -21,10 +21,10 @@ from myraflib.errors import (
     Advice, ApiKeyError, ArgumentError, DisplayError, MYRafError, NotSolvedError, OperatorError, OverCorrectionError,
     OverwriteError, ReadOnlyError, ShapeMismatchError, UnitMismatchError,
 )
+from myraflib.tables import POSITION_COLUMNS, position_columns
 
 if TYPE_CHECKING:
     from astropy import units as u
-    from astropy.table import QTable
 
 T = TypeVar("T")
 
@@ -37,7 +37,6 @@ INTERPOLANTS = ("nearest", "linear", "poly3", "poly5", "spline3", "sinc", "lsinc
 FAST_INTERPOLANTS = ("nearest", "linear", "spline3")
 BOUNDARIES = ("nearest", "constant", "reflect", "wrap")
 API_KEY_HELP = "https://nova.astrometry.net/api_help"
-POSITION_COLUMNS = (("x_centroid", "y_centroid"), ("x", "y"), ("xcentroid", "ycentroid"))
 
 
 class Checker:
@@ -232,7 +231,7 @@ class Fixer:
         if columns:
             if ys is not None:
                 raise ValueError("give a table of positions, or xs and ys, not both")
-            pair = Fixer.position_columns(columns)
+            pair = position_columns(columns)
             if pair is None:
                 names = ", ".join(f"{x}/{y}" for x, y in POSITION_COLUMNS)
                 raise ValueError(f"the table has no position columns ({names})")
@@ -247,42 +246,6 @@ class Fixer:
         if pairs.ndim != 2 or pairs.shape[1] != 2:
             raise ValueError("give xs and ys, a table with x/y columns, or (x, y) pairs")
         return pairs[:, 0].copy(), pairs[:, 1].copy()
-
-    @staticmethod
-    def position_columns(names: Sequence[str]) -> tuple[str, str] | None:
-        """Return which of a table's columns ``names`` have its pixel positions, or ``None`` if there are none."""
-        return next(((x, y) for x, y in POSITION_COLUMNS if x in names and y in names), None)
-
-    @staticmethod
-    def read_table(path: str | Path) -> QTable:
-        """Return the table in ``path`` (ECSV, CSV, FITS, VOTable, or any ASCII table astropy reads)."""
-        from astropy.table import QTable
-
-        file = Path(path).expanduser()
-        if not file.is_file():
-            raise FileNotFoundError(f"no such file: {path}")
-        try:
-            return QTable.read(file)
-        except Exception:  # astropy cannot tell the format from the name: try ASCII
-            return QTable.read(file, format="ascii")
-
-    @staticmethod
-    def boundary_index(index: npt.NDArray[np.int64], size: int, boundary: str) -> npt.NDArray[np.int64]:
-        """Return whole-pixel indices outside ``0..size-1`` moved back inside, as the boundary mode says.
-
-        ``wrap`` wraps around, ``reflect`` mirrors about the edge pixel, and
-        ``nearest`` (also used for ``constant``, whose pixels are filled
-        afterwards) takes the closest edge pixel.
-        """
-        if boundary == "wrap":
-            return np.mod(index, size)
-        if boundary == "reflect":
-            if size == 1:
-                return np.zeros_like(index)
-            period = 2 * (size - 1)
-            folded = np.mod(index, period)
-            return np.where(folded < size, folded, period - folded)
-        return np.clip(index, 0, size - 1)
 
     @staticmethod
     def _floats(values: Any) -> npt.NDArray[np.float64]:
@@ -359,94 +322,6 @@ class Fixer:
         return Fixer._scalar(text.strip())
 
     @staticmethod
-    def plain_table(table: Any) -> Any:
-        """Return a copy of ``table`` with plain columns only, ready to print or write as CSV or JSON.
-
-        A ``SkyCoord`` column ``sky`` becomes ``ra`` and ``dec`` in degrees
-        (``<name>_ra``/``<name>_dec`` for other names), a ``Time`` column its
-        ISO text, and object columns text; units are kept as column units.
-        """
-        from astropy.coordinates import SkyCoord
-        from astropy.table import Column, MaskedColumn, Table
-        from astropy.time import Time
-
-        plain = Table(masked=False)
-        plain.meta.update(table.meta)
-        for name in table.colnames:
-            column = table[name]
-            if isinstance(column, SkyCoord):
-                icrs = column.icrs
-                prefix = "" if name == "sky" else f"{name}_"
-                for part, angle in (("ra", icrs.ra.deg), ("dec", icrs.dec.deg)):
-                    mask = getattr(angle, "mask", None)  # positions missing: images without a WCS in a batch
-                    plain[f"{prefix}{part}"] = Column(angle, unit="deg") if mask is None or not np.any(mask) else (
-                        MaskedColumn(np.asarray(angle.unmasked), mask=np.asarray(mask), unit="deg"))
-            elif isinstance(column, Time):
-                mask = np.ma.getmaskarray(column.mask) if column.masked else None
-                values = np.asarray(column.isot, dtype=object)
-                plain[name] = MaskedColumn(values.astype(str), mask=mask) if mask is not None else Column(
-                    values.astype(str))
-            else:
-                unit = getattr(column, "unit", None)
-                values = getattr(column, "value", column)  # a Quantity's numbers
-                mask = getattr(values, "mask", None)
-                if hasattr(values, "unmasked"):  # astropy Masked array (MaskedQuantity)
-                    data = np.asarray(values.unmasked)
-                else:
-                    data = np.ma.getdata(np.asarray(values) if mask is None else values)
-                if data.dtype == object:  # header values: one type if they share one, else text
-                    items = data.ravel()
-                    missing = np.array([item is None for item in items], dtype=bool)
-                    if mask is not None:
-                        missing |= np.asarray(mask, dtype=bool).ravel()
-                    kinds = {type(item) for item, gone in zip(items, missing, strict=True) if not gone}
-                    kind = kinds.pop() if len(kinds) == 1 and kinds <= {int, float, bool, str} else str
-                    filler = kind()
-                    data = np.array([filler if gone else kind(item) for item, gone in zip(items, missing, strict=True)]
-                                    ).reshape(data.shape)
-                    mask = missing.reshape(data.shape)
-                if mask is not None and np.any(mask):
-                    plain[name] = MaskedColumn(data, mask=mask, unit=unit)
-                else:
-                    plain[name] = Column(data, unit=unit)
-        return plain
-
-    @staticmethod
-    def json_value(value: Any) -> Any:
-        """Return one table cell as a JSON value: numpy numbers as Python ones, masked and NaN as ``None``."""
-        if value is np.ma.masked or np.ma.is_masked(value):
-            return None
-        if isinstance(value, np.generic):
-            value = value.item()
-        if isinstance(value, float) and not math.isfinite(value):
-            return None
-        if isinstance(value, bytes):
-            return value.decode()
-        return value
-
-    @staticmethod
-    def origin_note(table: Any, origin: int = 0) -> str:
-        """Return where the pixel positions of ``table`` count from, in words; ``""`` when it has none."""
-        if not any(name in table.colnames for pair in POSITION_COLUMNS for name in pair):
-            return ""
-        return f"pixel positions count from {origin}" + (" (IRAF/DS9)" if origin else " (add 1 for IRAF/DS9)")
-
-    @staticmethod
-    def moved_positions(table: Any, offset: float) -> Any:
-        """Return a copy of ``table`` with ``offset`` added to its pixel position columns.
-
-        Columns moved: each pair in ``POSITION_COLUMNS`` present in the table,
-        e.g. ``offset=1`` turns MYRaf's 0-based positions into IRAF/DS9's 1-based ones.
-        """
-        moved = table.copy()
-        for pair in POSITION_COLUMNS:
-            for name in pair:
-                if name in moved.colnames:
-                    unit = getattr(moved[name], "unit", None)
-                    moved[name] = moved[name] + (offset * unit if unit is not None else offset)
-        return moved
-
-    @staticmethod
     def _scalar(text: str) -> Any:
         for kind in (int, float):
             try:
@@ -454,42 +329,3 @@ class Fixer:
             except ValueError:
                 pass
         return text
-
-    @staticmethod
-    def flatten(tree: dict[str, Any], prefix: str = "") -> dict[str, Any]:
-        """Return a nested dict as one level with dotted keys: ``{"a": {"b": 1}}`` -> ``{"a.b": 1}``."""
-        flat: dict[str, Any] = {}
-        for key, value in tree.items():
-            name = f"{prefix}{key}"
-            if isinstance(value, dict):
-                flat.update(Fixer.flatten(value, f"{name}."))
-            else:
-                flat[name] = value
-        return flat
-
-    @staticmethod
-    def difference(tree: dict[str, Any], base: dict[str, Any]) -> dict[str, Any]:
-        """Return what of ``tree`` is not in ``base``, or has another value there; groups with nothing left are out."""
-        left: dict[str, Any] = {}
-        for key, value in tree.items():
-            other = base.get(key)
-            if isinstance(value, dict) and isinstance(other, dict):
-                value = Fixer.difference(value, other)
-                if value:
-                    left[key] = value
-            elif key not in base or value != other:
-                left[key] = value
-        return left
-
-    @staticmethod
-    def merge(base: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
-        """Return a copy of ``base`` updated with ``update``, nested dicts merged; keys only in ``update`` kept."""
-        import copy
-
-        merged = copy.deepcopy(base)
-        for key, value in update.items():
-            if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                merged[key] = Fixer.merge(merged[key], value)
-            else:
-                merged[key] = value
-        return merged

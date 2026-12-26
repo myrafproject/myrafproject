@@ -973,12 +973,6 @@ def test_progress_only_on_a_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _common.progress(Namespace(quiet=False)) is False
 
 
-def test_read_table_falls_back_to_ascii(tmp_path: Path) -> None:
-    path = tmp_path / "stars.dat"
-    path.write_text("x y\n1 2\n3 4\n")
-    assert _common.read_table(str(path))["y"].tolist() == [2, 4]
-
-
 def test_detection_columns_are_printable(capsys: pytest.CaptureFixture[str], star_file: Path) -> None:
     """Every column ``extract`` makes survives CSV printing (SkyCoord columns become ra/dec)."""
     code, out, _ = run(capsys, "extract", str(star_file), "--box-size", "16", "-f", "csv")

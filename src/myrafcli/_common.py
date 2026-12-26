@@ -169,6 +169,7 @@ def positions(args: argparse.Namespace, required: bool = True) -> Any:
     if args.xy:
         return np.asarray(args.xy, dtype=np.float64) + offset
     from myraflib._astrometry import parse_coords, table_positions
+    from myraflib.tables import read_table
 
     if getattr(args, "sky", None):
         return parse_coords(skys=args.sky)
@@ -182,13 +183,6 @@ def positions(args: argparse.Namespace, required: bool = True) -> Any:
     if len(found) < len(table):
         note(args, f"{args.positions}: left out {len(table) - len(found)} row(s) without a position")
     return found + offset if isinstance(found, np.ndarray) else found
-
-
-def read_table(path: str) -> Any:
-    """Return the table in ``path`` (ECSV, CSV, FITS, VOTable, or any ASCII table astropy reads)."""
-    from myraflib.utils import Fixer
-
-    return Fixer.read_table(path)
 
 
 # ----- writing ----------------------------------------------------------------------
@@ -230,14 +224,14 @@ def print_table(args: argparse.Namespace, table: Any) -> int:
     A table with pixel positions says where they count from: in a ``#`` line
     above a table or CSV, as ``pixel_origin`` in JSON.
     """
-    from myraflib.utils import Fixer
+    from myraflib.tables import moved_positions, origin_note, plain_table
 
     origin = 1 if getattr(args, "one_based", False) else 0
-    note = Fixer.origin_note(table, origin)
+    note = origin_note(table, origin)
     has_positions = bool(note)
     if has_positions and origin:
-        table = Fixer.moved_positions(table, origin)
-    plain = Fixer.plain_table(table)
+        table = moved_positions(table, origin)
+    plain = plain_table(table)
     fmt = getattr(args, "format", "table")
     if fmt == "json":
         result: dict[str, Any] = {"rows": _json_rows(table)}
@@ -265,12 +259,12 @@ def print_groups(args: argparse.Namespace, keys: Sequence[str], groups: dict[tup
     """
     from astropy.table import QTable
 
-    from myraflib.utils import Fixer
+    from myraflib.tables import json_value
 
     names = [key.strip().upper() for key in keys]
     if getattr(args, "format", "table") == "json":
         result = {"groups": [
-            {"values": {name: Fixer.json_value(value) for name, value in zip(names, values, strict=True)},
+            {"values": {name: json_value(value) for name, value in zip(names, values, strict=True)},
              "images": images.labels()}
             for values, images in groups.items()]}
         print(json.dumps(result, indent=2))
@@ -286,9 +280,9 @@ def _json_rows(table: Any) -> list[dict[str, Any]]:
     """Return ``table``'s rows as JSON objects; header values keep their own types (``30``, ``'V'``, ``True``)."""
     import numpy as np
 
-    from myraflib.utils import Fixer
+    from myraflib.tables import json_value, plain_table
 
-    plain = Fixer.plain_table(table)
+    plain = plain_table(table)
     objects = {name for name in plain.colnames
                if name in table.colnames and getattr(table[name], "dtype", None) == object}
     result = []
@@ -297,9 +291,9 @@ def _json_rows(table: Any) -> list[dict[str, Any]]:
         for name in plain.colnames:
             if name in objects:
                 missing = np.ma.getmaskarray(table[name])[index]
-                item[name] = None if missing else Fixer.json_value(table[name][index])
+                item[name] = None if missing else json_value(table[name][index])
             else:
-                item[name] = Fixer.json_value(row[name])
+                item[name] = json_value(row[name])
         result.append(item)
     return result
 

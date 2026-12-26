@@ -42,6 +42,7 @@ src/myraflib/
   _storage.py        lazy loading path -> CCDData, unit from BUNIT else ADU, WCS keywords put back into the header, save() and dtype choice
   _extensions.py     files with several images: finding them, changing some in place, writing copies as given (issue #177)
   utils.py           two classes of static methods: Checker (operator, shape, choice, length and clipping checks; raises on failure) and Fixer (returns a fixed value, e.g. to_list)
+  tables.py          result tables for programs that show, print or read them: plain columns, JSON values, the columns with pixel positions (issue #137)
   _header.py         Header -> QTable, hedit, hselect, group_by keys, MYRaf history cards (write, join, parse)
   _arith.py          + - * / ** with a number or another image
   _geometry.py       shift, rotate, crop, bin, align: method="stars" (clean sources + _matching, an affine map) or "wcs" (every pixel looked up through RA/Dec); both resample with the same code as shift/rotate (no reproject)
@@ -737,10 +738,11 @@ Decide these before writing code. Each one names the place in this plan it affec
 92. ~~**Classes for options that belong together**~~ Decided in v0.0.152 ([#130](https://github.com/mshemuni/myrafproject/issues/130)): there are none, for resampling, combining, cosmic cleaning or photometry. The public methods must have their own keyword arguments and defaults, so that help and editors show them; without the private twins only the history would use such classes, and they would be one more place to change. A test compares the defaults instead.
 
 ## Version
-The document is at **v0.0.152**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
+The document is at **v0.0.153**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
 
 | Version | Date | Changes |
 |---|---|---|
+| v0.0.153 | 2026-12-27 | `Fixer` only repairs values again (issue #137). What it had for tables is in `tables.py`, without an underscore because the command line and the window use it; what it had for settings is in `config.py`, and `boundary_index` is in `_interp.py`. |
 | v0.0.152 | 2026-12-27 | The parameters of an operation are written once in `Fits` (issue #130): a mark, `makes_image`, does what the private twin of each method was for, and also writes what `save_to` does into the docstrings (issue #131). A test compares the defaults of the library, its helpers and the command line. Question 92 decided: no classes for options. |
 | v0.0.151 | 2026-12-27 | Errors carry their advice as data (issue #139): the argument or the method that helps, which Python, the command line and the window each say in their own words. New errors: `CubeError`, `ReadOnlyError`, `ArgumentError`. |
 | v0.0.150 | 2026-12-27 | What the window did in several places is done in one (issue #135): the way through files with progress and Cancel, the question before files change, the file last clicked, the endings of FITS files in dialogs, the file of "Save as". Hedit follows `gui.confirm_in_place`. |
