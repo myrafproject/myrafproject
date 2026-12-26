@@ -1580,7 +1580,7 @@ class FitsArray(DataArray):
                      niter: int = 4, sepmed: bool = True,
                      cleantype: str = 'meanmask', fsmode: str = 'median',
                      psfmodel: str = 'gauss', psffwhm: float = 2.5,
-                     psfsize: int = 7, psfk: Any = Optional[Any],
+                     psfsize: int = 7, psfk: Optional[Any] = None,
                      psfbeta: float = 4.765, gain_apply: bool = True) -> Self:
         """
         Clears cosmic rays from the fits files
