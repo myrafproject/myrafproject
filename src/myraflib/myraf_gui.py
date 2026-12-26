@@ -341,7 +341,7 @@ class MainWindow(QtWidgets.QMainWindow, Ui_MainWindow):
             groups = fits_array.group_by(item)
             self.tell_skipped(fits_array)
             for group, files in groups.items():
-                self.gui_functions.add_to_files(files.files(), self.treeWidget, f"{group_name}_{'_'.join(group)}")
+                self.gui_functions.add_to_files(files.files(), self.treeWidget, f"{group_name}_{'_'.join(map(str, group))}")
 
     def display(self):
         selected_files = self.gui_functions.get_selected_files(self.treeWidget)
