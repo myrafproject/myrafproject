@@ -362,7 +362,11 @@ class Fits(Data):
         IndexError
             when the x, y coordinate is out of boundaries
         """
-        return float(self.data()[x][y])
+        data = self.data()
+        if not (0 <= x < data.shape[1] and 0 <= y < data.shape[0]):
+            raise IndexError(f"({x}, {y}) is out of the image, which is {data.shape[1]} x {data.shape[0]} pixels")
+
+        return float(data[y, x])
 
     def pure_header(self) -> Header:
         """

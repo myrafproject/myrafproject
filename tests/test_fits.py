@@ -191,9 +191,9 @@ class TestFits(unittest.TestCase):
         self.assertIsInstance(data, np.ndarray)
 
     def test_value(self):
-        data = self.SAMPLE.value(20, 20)
+        data = self.SAMPLE.value(20, 30)
         self.assertIsInstance(data, float)
-        self.assertEqual(data, self.SAMPLE.data()[20][20])
+        self.assertEqual(data, self.SAMPLE.data()[30][20])
 
     def test_value_out_of_boundaries(self):
         with self.assertRaises(IndexError):

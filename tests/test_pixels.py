@@ -44,6 +44,14 @@ def test_a_normalised_flat_corrects(make):
     np.testing.assert_allclose(science.flat_correction(flat).data(), [[1000, 1000]], rtol=1e-6)
 
 
+def test_value_is_x_then_y(make):
+    image = make(GRID)
+    assert image.value(3, 1) == 13
+    assert FitsArray([image]).value(3, 1)["value"].to_list() == [13]
+    with pytest.raises(IndexError):
+        image.value(1, 3)
+
+
 def test_cosmic_clean(defaults):
     """The example of issue 25."""
     image = Fits.sample()
