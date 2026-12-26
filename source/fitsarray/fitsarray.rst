@@ -5,6 +5,17 @@ The ``FitsArray`` object, similar to the ``Fits`` object, provides all the neces
 
 As with ``Fits``, if a method returns a new ``FitsArray`` object, it can optionally accept an ``output`` parameter. This parameter specifies the path to the output directory as a string, where files will be saved. There is no ``override`` option. If the ``output`` parameter is not provided or set to ``None``, a temporary directory will be created. The contents of this temporary directory will be automatically deleted when the object is destroyed (``__del__``).
 
+If an operation fails for an image, an ``ImageError`` with the name of the file is raised. With ``on_error="skip"``, which every method that makes a ``FitsArray`` takes, the operation goes on without the image, and ``skipped`` lists the images that were left out, with the reason:
+
+.. code-block:: python
+
+    from myraflib import FitsArray
+
+    fa = FitsArray.from_pattern("*.fits", on_error="skip")
+    aligned = fa.align()
+    for each in aligned.skipped:
+        print(each.file, each.error)
+
 .. toctree::
    :maxdepth: 1
    :caption: File Operations:

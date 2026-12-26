@@ -326,7 +326,7 @@ class Fits(Data):
         with fts.open(abs(self)) as hdus:
             index = self.__image_index(hdus)
             if index == 0:
-                return hdus[0].header.copy()
+                return hdus[0].header
             return of_image(hdus[0].header, hdus[index].header)
 
     def header(self) -> pd.DataFrame:
@@ -363,7 +363,8 @@ class Fits(Data):
         """
         self.logger.info("Getting data")
 
-        with fts.open(abs(self)) as hdus:
+        # A file that is mapped to memory can't be deleted on Windows
+        with fts.open(abs(self), memmap=False) as hdus:
             image = hdus[self.__image_index(hdus)]
             if not image.is_image or image.data is None:
                 self.logger.error("Unknown Fits type")

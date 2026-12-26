@@ -50,12 +50,10 @@ def test_a_pattern_gives_sorted_files(images, tmp_path, monkeypatch):
 @pytest.mark.parametrize("dtype", ["uint8", "uint16"])
 def test_an_image_keeps_its_depth(tmp_path, dtype, extension):
     data = np.linspace(0, np.iinfo(dtype).max, 12).astype(dtype).reshape(3, 4)
-    gray, colour, alpha = (str(tmp_path / f"{name}.{extension}") for name in ("gray", "colour", "görüntü"))
-    cv2.imwrite(gray, data)
-    cv2.imwrite(colour, np.dstack([data] * 3))
-    cv2.imwrite(alpha, np.dstack([data] * 4))
-    for path in (gray, colour, alpha):
-        np.testing.assert_array_equal(Fits.from_image(path).data(), data)
+    for name, image in (("gray", data), ("colour", np.dstack([data] * 3)), ("görüntü", np.dstack([data] * 4))):
+        path = tmp_path / f"{name}.{extension}"
+        path.write_bytes(cv2.imencode(path.suffix, image)[1].tobytes())
+        np.testing.assert_array_equal(Fits.from_image(str(path)).data(), data)
 
 
 def test_a_file_that_is_no_image(tmp_path):
