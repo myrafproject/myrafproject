@@ -263,7 +263,7 @@ def main():
                             'separable median filter is significantly faster, and still detects cosmic rays well. '
                             'Note, this is a performance feature, and not part of the original L.A. Cosmic.')
     clean.add_argument('--cleantype', type=str, default='meanmask',
-                       help='Set which clean algorithm is used. "median": An unmasked 5x5 median filter. "medmask": A '
+                       help='Set which clean algorithm is used. "median": The same as medmask. "medmask": A '
                             'masked 5x5 median filter. "meanmask": A masked 5x5 mean filter. "idw": A masked 5x5 '
                             'inverse distance weighted interpolation.')
     clean.add_argument('--fsmode', type=str, default='median',

@@ -514,7 +514,7 @@ class Fits(Data):
             Default: True. see [1]
         cleantype: str, default='meanmask'
             Set which clean algorithm is used:
-            1) "median": An unmasked 5x5 median filter.
+            1) "median": The same as "medmask".
             2) "medmask": A masked 5x5 median filter.
             3) "meanmask": A masked 5x5 mean filter.
             4) "idw": A masked 5x5 inverse distance weighted interpolation.
@@ -563,11 +563,16 @@ class Fits(Data):
         """
         self.logger.info("Cleaning the data")
 
+        # The "median" of astroscrappy up to 1.3.0 reads memory that was never filled, and writes values near 0
+        cleantype = cleantype.lower()
+        if cleantype == "median":
+            cleantype = "medmask"
+
         cleaned_data, _ = cosmicray_lacosmic(
             self.data(), sigclip=sigclip,
             sigfrac=sigfrac, objlim=objlim,
             gain=gain, readnoise=readnoise, satlevel=satlevel,
-            niter=niter, sepmed=sepmed, cleantype=cleantype.lower(), fsmode=fsmode.lower(),
+            niter=niter, sepmed=sepmed, cleantype=cleantype, fsmode=fsmode.lower(),
             psfmodel=psfmodel.lower(), psffwhm=psffwhm, psfsize=psfsize, psfk=psfk,
             psfbeta=psfbeta, gain_apply=gain_apply
         )

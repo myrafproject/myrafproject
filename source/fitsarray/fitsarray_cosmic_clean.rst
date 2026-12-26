@@ -70,7 +70,7 @@ Clears cosmic rays from the fits files.
 
         ``cleantype`` : ``str``, default='meanmask'
             Set which clean algorithm is used:
-            1) "median": An unmasked 5x5 median filter.
+            1) "median": The same as "medmask".
             2) "medmask": A masked 5x5 median filter.
             3) "meanmask": A masked 5x5 mean filter.
             4) "idw": A masked 5x5 inverse distance weighted interpolation.
