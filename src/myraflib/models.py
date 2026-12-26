@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Optional, List, Union, Any, TYPE_CHECKING, Dict, Callable
+from typing import Optional, List, Union, Any, TYPE_CHECKING, Dict, Callable, Tuple
 
 import numpy as np
 from astropy.time import Time
@@ -186,21 +186,27 @@ class Data(ABC):
     def photometry_sep(self,
                        xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         ...
 
@@ -426,21 +432,27 @@ class DataArray(ABC):
     @abstractmethod
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         ...
 
     @abstractmethod
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         ...
 

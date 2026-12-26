@@ -8,7 +8,7 @@ from tqdm import tqdm
 from glob import glob
 from logging import getLogger, Logger
 from pathlib import Path
-from typing import List, Union, Any, Optional, Iterable, Iterator, Dict, Callable
+from typing import List, Union, Any, Optional, Iterable, Iterator, Dict, Callable, Tuple
 
 import cv2
 import numpy as np
@@ -1443,7 +1443,9 @@ class FitsArray(DataArray):
 
     def photometry_sep(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using sep
@@ -1460,6 +1462,12 @@ class FitsArray(DataArray):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1473,11 +1481,13 @@ class FitsArray(DataArray):
         """
         self.logger.info("Doing photometry (sep) on the image")
 
-        return self.__table("photometry_sep", lambda fits: fits.photometry_sep(xs, ys, rs, headers=headers, exposure=exposure))
+        return self.__table("photometry_sep", lambda fits: fits.photometry_sep(xs, ys, rs, headers=headers, exposure=exposure, annulus=annulus, gain=gain))
 
     def photometry_phu(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                        headers: Optional[Union[str, list[str]]] = None,
-                       exposure: Optional[Union[str, float, int]] = None
+                       exposure: Optional[Union[str, float, int]] = None,
+                       annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                       gain: Union[str, float, int] = 1.0
                        ) -> pd.DataFrame:
         """
         Does a photometry using photutils
@@ -1494,6 +1504,12 @@ class FitsArray(DataArray):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1507,11 +1523,13 @@ class FitsArray(DataArray):
         """
         self.logger.info("Doing photometry (photutils) on the image")
 
-        return self.__table("photometry_phu", lambda fits: fits.photometry_phu(xs, ys, rs, headers=headers, exposure=exposure))
+        return self.__table("photometry_phu", lambda fits: fits.photometry_phu(xs, ys, rs, headers=headers, exposure=exposure, annulus=annulus, gain=gain))
 
     def photometry(self, xs: NUMERICS, ys: NUMERICS, rs: NUMERICS,
                    headers: Optional[Union[str, list[str]]] = None,
-                   exposure: Optional[Union[str, float, int]] = None
+                   exposure: Optional[Union[str, float, int]] = None,
+                   annulus: Optional[Tuple[Union[float, int], Union[float, int]]] = None,
+                   gain: Union[str, float, int] = 1.0
                    ) -> pd.DataFrame:
         """
         Does a photometry using both sep and photutils
@@ -1528,6 +1546,12 @@ class FitsArray(DataArray):
             Header keys to be extracted after photometry
         exposure: Union[str, float, int], optional
             Header key that contains or a numeric value of exposure time
+        annulus: Tuple[float, float], optional
+            Inner and outer radius of the ring around each star where the sky is measured. The ring begins
+            5 pixels outside the largest aperture and is 10 pixels wide if it is not given
+        gain: Union[str, float, int], default=1.0
+            Header key that contains or a numeric value of the gain, in electrons per count. The noise of
+            the light of the star depends on it
 
         Returns
         -------
@@ -1539,7 +1563,7 @@ class FitsArray(DataArray):
         NumberOfElementError
             when `x` and `y` coordinates does not have the same length
         """
-        return self.__table("photometry", lambda fits: fits.photometry(xs, ys, rs, headers=headers, exposure=exposure))
+        return self.__table("photometry", lambda fits: fits.photometry(xs, ys, rs, headers=headers, exposure=exposure, annulus=annulus, gain=gain))
 
     def cosmic_clean(self, output: Optional[str] = None,
                      override: bool = False, sigclip: float = 4.5,
