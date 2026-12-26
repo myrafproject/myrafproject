@@ -1082,7 +1082,7 @@ class TestFitsArray(unittest.TestCase):
             )
 
     def test_imarith_mul_single(self):
-        new_fits_array = self.SAMPLE.mul(self.SAMPLE[0], "*")
+        new_fits_array = self.SAMPLE.imarith(self.SAMPLE[0], "*")
         for fits, new_fits in zip(self.SAMPLE, new_fits_array):
             np.testing.assert_array_equal(
                 new_fits.data(),
