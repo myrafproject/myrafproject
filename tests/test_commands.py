@@ -3,6 +3,7 @@
 import json
 import math
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -106,7 +107,7 @@ def test_clean(im, files, options, sepmed, gain_apply):
 
 def test_header(im, files):
     answer = json.loads(im("header", files / "in/*.fits"))
-    assert {path.rsplit("/", 1)[-1]: cards["FILTER"] for path, cards in answer.items()} == {"a.fits": "V", "b.fits": "V"}
+    assert {Path(path).name: cards["FILTER"] for path, cards in answer.items()} == {"a.fits": "V", "b.fits": "V"}
 
 
 def test_value(im, files):
