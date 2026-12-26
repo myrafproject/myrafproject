@@ -50,9 +50,6 @@ def imarith(files, operator, other, output):
         except ValueError:
             raise ValueError("Other must be either a path or a number")
 
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     fits_array = FitsArray.from_pattern(files, verbose=True)
     fits_array.imarith(other, operand=operator, output=output)
 
@@ -70,25 +67,16 @@ def imstat(files):
 
 
 def imbin(files, x, y, output):
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     fits_array = FitsArray.from_pattern(files, verbose=True)
     fits_array.bin([x, y], output=output)
 
 
 def imcrop(files, x, y, w, h, output):
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     fits_array = FitsArray.from_pattern(files, verbose=True)
     fits_array.crop(x, y, w, h, output=output)
 
 
 def imrotate(files, angle, degrees, output):
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     if degrees:
         the_angle = math.radians(angle)
     else:
@@ -99,18 +87,12 @@ def imrotate(files, angle, degrees, output):
 
 
 def imshift(files, x, y, output):
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     fits_array = FitsArray.from_pattern(files, verbose=True)
     fits_array.shift(x, y, output=output)
 
 
 def imclean(files, output, sigclip, sigfrac, objlim, gain, readnoise, satlevel, niter, sepmed, cleantype, fsmode,
             psfmodel, psffwhm, psfsize, psfbeta, gain_apply):
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     fits_array = FitsArray.from_pattern(files, verbose=True)
 
     fits_array.cosmic_clean(
@@ -126,9 +108,6 @@ def imshow(files):
 
 
 def imalign(files, other, output, max_control_points, min_area):
-    if not Path(output).is_dir():
-        raise ValueError("Output directory must be an existing directory")
-
     if Path(other).exists():
         reference = Fits.from_path(other)
     else:

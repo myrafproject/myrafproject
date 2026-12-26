@@ -167,12 +167,21 @@ def test_show(im, files, monkeypatch):
     assert shown
 
 
-@pytest.mark.parametrize("command, arguments", [
-    ("arith", ("+", 1)), ("bin", (2, 2)), ("crop", (0, 0, 5, 5)), ("rotate", (1,)), ("shift", (1, 1)), ("clean", ()), ("align", (0,))
-])
-def test_the_output_must_be_a_folder(im, files, command, arguments):
-    with pytest.raises(ValueError, match="existing directory"):
-        im(command, files / "in/*.fits", *arguments, files / "nosuch")
+OUTPUTS = {
+    "arith": ["+", "2"], "bin": ["2", "2"], "crop": ["5", "5", "20", "10"], "rotate": ["90"], "shift": ["2", "1"],
+    "clean": [], "align": ["0"]
+}
+
+
+@pytest.mark.parametrize("command", OUTPUTS)
+def test_the_output_folder_is_made(im, files, command):
+    im(command, files / "in/*.fits", *OUTPUTS[command], files / "new/folder")
+    assert sorted(each.name for each in (files / "new/folder").iterdir()) == ["a.fits", "b.fits"]
+
+
+def test_a_file_is_no_output_folder(im, files):
+    with pytest.raises(NotADirectoryError, match="not a folder"):
+        im("shift", files / "in/*.fits", 2, 1, files / "in/a.fits")
 
 
 def test_without_a_command_the_help_is_shown(im):
