@@ -42,3 +42,11 @@ def test_a_normalised_flat_corrects(make):
     flat = make(np.array([[0.8, 1.2]]), "flat.fits")
     science = make(np.array([[800, 1200]]), "science.fits")
     np.testing.assert_allclose(science.flat_correction(flat).data(), [[1000, 1000]], rtol=1e-6)
+
+
+def test_cosmic_clean(defaults):
+    """The example of issue 25."""
+    image = Fits.sample()
+    cleaned = image.cosmic_clean()
+    assert isinstance(cleaned, Fits)
+    assert cleaned.data().shape == image.data().shape
