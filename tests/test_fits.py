@@ -948,7 +948,7 @@ class TestFits(unittest.TestCase):
         )
 
     def test_bin_asymmetric(self):
-        binned = self.SAMPLE.bin([4, 10])
+        binned = self.SAMPLE.bin([10, 4])
         self.assertEqual(
             self.SAMPLE.data().shape[0] // 4, binned.data().shape[0]
         )

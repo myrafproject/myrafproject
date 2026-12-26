@@ -14,7 +14,7 @@ Bins the data of the ``Fits`` object.
     **Parameters**
 
         - **binning_factor** (``Union[int, List[int]]``):
-            The binning factor to reduce the data.
+            The binning factor to reduce the data; one for both axes, or ``[x, y]``.
 
         - **func** (``Callable[[Any], float]``, default: ``np.mean``):
             The function to be applied to the binned data (e.g., ``np.mean``, ``np.sum``, etc.).

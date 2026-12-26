@@ -1833,7 +1833,7 @@ class Fits(Data):
         Parameters
         ----------
         binning_factor: Union[int, List[int]]
-            binning factor
+            binning factor; one for both axes, or [x, y]
         func: Callable[[Any], float], default `np.mean`
             the function to be used on merge
         output: str, optional
@@ -1861,7 +1861,7 @@ class Fits(Data):
                 raise ValueError("Binning Factor must be a list of 2 integers")
             binning_factor_to_use = binning_factor
         try:
-            binned_data = block_reduce(self.data(), tuple(binning_factor_to_use), func=func)
+            binned_data = block_reduce(self.data(), tuple(binning_factor_to_use)[::-1], func=func)
             w = WCS(self.pure_header())
         except ValueError:
             raise ValueError("Big value")

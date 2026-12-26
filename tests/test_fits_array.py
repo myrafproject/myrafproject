@@ -2032,7 +2032,7 @@ class TestFitsArray(unittest.TestCase):
             )
 
     def test_bin_asymmetric(self):
-        new_fits_array = self.SAMPLE.bin([4, 10])
+        new_fits_array = self.SAMPLE.bin([10, 4])
         for fits, binned in zip(self.SAMPLE, new_fits_array):
             self.assertEqual(
                 fits.data().shape[0] // 4, binned.data().shape[0]

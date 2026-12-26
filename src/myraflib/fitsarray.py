@@ -1131,8 +1131,8 @@ class FitsArray(DataArray):
 
         Parameters
         ----------
-        binning_factor: Union[int, List[Union[int, List[int]]]]
-            Binning factor
+        binning_factor: Union[int, List[int]]
+            Binning factor; one for both axes, or [x, y]
         func: Callable[[Any], float], default `np.mean`
             the function to be used on merge
         output: str, optional
