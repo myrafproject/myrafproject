@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from myraflib import FitsArray
+from myraflib.error import ImageError
 
 pytestmark = pytest.mark.usefixtures("defaults")
 
@@ -117,3 +118,55 @@ def test_the_median_says_that_it_does_not_use_weights(struck, caplog, name):
     assert "weights" not in caplog.text
     combine(method="median", weights=[1, 2, 3, 4, 5])
     assert "does not use weights" in caplog.text
+
+
+@pytest.fixture
+def science(make):
+    return make(np.full((4, 5), 100.0), "science.fits")
+
+
+@pytest.fixture
+def flat(make):
+    """A flat of 1000 and 3000 counts, with a dead pixel, a negative one and one without a value."""
+    data = np.full((4, 5), 1000.0)
+    data[:, ::2] = 3000
+    data[0, 0], data[1, 1], data[2, 2] = 0, -20, np.nan
+    return make(data, "flat.fits")
+
+
+WAYS = {
+    "flat_correction": lambda image, flat, **options: image.flat_correction(flat, **options),
+    "ccdproc": lambda image, flat, **options: image.ccdproc(master_flat=flat, **options),
+    "many flat_correction": lambda image, flat, **options: FitsArray([image]).flat_correction(flat, **options)[0],
+    "many ccdproc": lambda image, flat, **options: FitsArray([image]).ccdproc(master_flat=flat, **options)[0],
+}
+
+
+@pytest.mark.parametrize("way", WAYS)
+class TestFlat:
+    def test_pixels_without_light_are_left_as_they_are(self, science, flat, way, caplog):
+        data = WAYS[way](science, flat).data()
+        good = flat.data() > 0
+        mean = flat.data()[good].mean()
+        np.testing.assert_allclose(data[good], 100 * mean / flat.data()[good], rtol=1e-6)
+        np.testing.assert_allclose(data[~good], 100)
+        assert "3 pixels" in caplog.text
+
+    def test_lowest_value(self, science, flat, way, caplog):
+        used = np.where(flat.data() >= 2000, flat.data(), 2000)
+        np.testing.assert_allclose(WAYS[way](science, flat, min_value=2000).data(), 100 * used.mean() / used, rtol=1e-6)
+        assert f"{np.sum(used == 2000)} pixels" in caplog.text
+
+    def test_good_flat_gives_no_warning(self, make, science, way, caplog):
+        data = WAYS[way](science, make(np.full((4, 5), 7.0), "good.fits")).data()
+        np.testing.assert_allclose(data, 100)
+        assert not caplog.records
+
+    def test_a_flat_without_any_light(self, make, science, way):
+        with pytest.raises((ValueError, ImageError), match="No pixel of the flat"):
+            WAYS[way](science, make(np.zeros((4, 5)), "dark.fits"))
+
+    @pytest.mark.parametrize("value", [0, -1])
+    def test_lowest_value_must_be_positive(self, science, flat, way, value):
+        with pytest.raises((ValueError, ImageError), match="min_value"):
+            WAYS[way](science, flat, min_value=value)

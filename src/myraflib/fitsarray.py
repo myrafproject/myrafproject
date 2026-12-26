@@ -1305,7 +1305,7 @@ class FitsArray(DataArray):
         )
 
     def flat_correction(self, master_flat: Fits, output: Optional[str] = None,
-                        force: bool = False) -> Self:
+                        force: bool = False, min_value: Optional[float] = None) -> Self:
         """
         Does flat correction of the data
 
@@ -1317,6 +1317,9 @@ class FitsArray(DataArray):
             New path to save the files.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1326,12 +1329,14 @@ class FitsArray(DataArray):
         self.logger.info("Making flat correction on the image")
 
         return self.__correct(
-            "flat_correction", lambda fits, out: fits.flat_correction(master_flat, output=out, force=force), output
+            "flat_correction", lambda fits, out: fits.flat_correction(
+                master_flat, output=out, force=force, min_value=min_value
+            ), output
         )
 
     def ccdproc(self, master_zero: Optional[Fits] = None, master_dark: Optional[Fits] = None,
                 master_flat: Optional[Fits] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                force: bool = False) -> Self:
+                force: bool = False, min_value: Optional[float] = None) -> Self:
         """
         Does ccd correction of the data
 
@@ -1349,6 +1354,9 @@ class FitsArray(DataArray):
             New path to save the files.
         force: bool, default=False
             Overcorrection flag
+        min_value: float, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat
+            is 0 or below are left as they are. In both cases a warning tells how many pixels there are
 
         Returns
         -------
@@ -1363,7 +1371,7 @@ class FitsArray(DataArray):
         return self.__correct(
             "ccdproc", lambda fits, out: fits.ccdproc(
                 master_zero=master_zero, master_dark=master_dark, master_flat=master_flat,
-                exposure=exposure, output=out, force=force
+                exposure=exposure, output=out, force=force, min_value=min_value
             ), output
         )
 

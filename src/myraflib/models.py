@@ -159,13 +159,13 @@ class Data(ABC):
 
     @abstractmethod
     def flat_correction(self, master_flat: Self, output: Optional[str] = None,
-                        override: bool = False, force: bool = False) -> Self:
+                        override: bool = False, force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
     def ccdproc(self, master_zero: Optional[Self] = None, master_dark: Optional[Self] = None,
                 master_flat: Optional[Self] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                override: bool = False, force: bool = False) -> Self:
+                override: bool = False, force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
@@ -406,13 +406,13 @@ class DataArray(ABC):
 
     @abstractmethod
     def flat_correction(self, master_flat: Fits,
-                        output: Optional[str] = None, force: bool = False) -> Self:
+                        output: Optional[str] = None, force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod
     def ccdproc(self, master_zero: Optional[Fits] = None, master_dark: Optional[Fits] = None,
                 master_flat: Optional[Fits] = None, exposure: Optional[str] = None, output: Optional[str] = None,
-                force: bool = False) -> Self:
+                force: bool = False, min_value: Optional[float] = None) -> Self:
         ...
 
     @abstractmethod

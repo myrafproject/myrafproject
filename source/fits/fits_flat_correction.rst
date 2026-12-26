@@ -7,7 +7,7 @@ Applies flat correction to the FITS data using a master flat file.
 
 ------------
 
-.. method:: Fits.flat_correction(master_flat: Self, output=None, override=False, force=False) -> Self
+.. method:: Fits.flat_correction(master_flat: Self, output=None, override=False, force=False, min_value=None) -> Self
 
     Applies flat correction to the FITS data using a master flat file.
 
@@ -24,6 +24,9 @@ Applies flat correction to the FITS data using a master flat file.
 
         ``force`` : ``bool``, optional, default=False
             Flag to indicate overcorrection.
+
+        ``min_value`` : ``float``, optional
+            Lowest value of the flat; what is below it is set to it. If it is not given, pixels where the flat is 0 or below are left as they are. In both cases a warning tells how many pixels there are.
 
     **Returns**
 
