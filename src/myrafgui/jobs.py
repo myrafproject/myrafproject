@@ -71,12 +71,13 @@ class Job(QtCore.QRunnable):
         super().__init__()
         self.setAutoDelete(False)
         self.desc = desc
-        self.fn = fn
+        self.fn: JobFunction | None = fn
         self.cancel = threading.Event()
         self.reporter = Reporter()
         self.signals = _Signals()
 
     def run(self) -> None:
+        assert self.fn is not None  # only a job that has ended, or was taken back, has none
         self.signals.begun.emit()
         try:
             result = self.fn(self.reporter, self.cancel)
@@ -94,6 +95,18 @@ class Job(QtCore.QRunnable):
         """Tell that it was cancelled."""
         logger.info("%s: cancelled", self.desc)
         self.signals.cancelled.emit()
+
+    def release(self) -> None:
+        """Let go of all it was given, once it has ended or will never begin; on the main thread (see ``garbage``).
+
+        Otherwise that would stay for good: PySide keeps every job, and what the job's signals are connected to.
+        """
+        self.fn = None
+        for sender in (self.signals, self.reporter):
+            meta = sender.metaObject()
+            for signal in map(meta.method, range(meta.methodOffset(), meta.methodCount())):
+                if sender.isSignalConnected(signal):
+                    getattr(sender, signal.name().toStdString()).disconnect()
 
 
 class Jobs(QtCore.QObject):
@@ -162,9 +175,11 @@ class Jobs(QtCore.QObject):
 
     def stop_all(self) -> None:
         """Drop the jobs that have not started and ask the running one to stop (when the window closes)."""
-        self.pool.clear()
-        self._jobs = [job for job in self._jobs if job is self.current]
-        self.cancel()
+        for job in self._jobs[:]:
+            job.cancel.set()
+            if self.pool.tryTake(job):
+                self._jobs.remove(job)
+                job.release()
 
     def wait(self, msecs: int = -1) -> bool:
         """Block until every job is done (for closing and tests); return ``False`` on timeout."""
@@ -180,3 +195,4 @@ class Jobs(QtCore.QObject):
         if job in self._jobs:
             self._jobs.remove(job)
         self.job_finished.emit(job)
+        job.release()

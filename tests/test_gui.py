@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import weakref
 from fnmatch import fnmatch
 from importlib import resources
 from pathlib import Path
@@ -21,7 +22,7 @@ from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
 
 from myrafgui import app, filetree, groupby, importing, settings, style  # noqa: E402
 from myrafgui.filetree import STATS, Imported, format_value  # noqa: E402
-from myrafgui.jobs import for_each  # noqa: E402
+from myrafgui.jobs import Job, for_each  # noqa: E402
 from myrafgui.main_window import MainWindow, icon  # noqa: E402
 from myrafgui.widgets import FITS_FILES, Toaster  # noqa: E402
 from myraflib.config import config  # noqa: E402
@@ -365,6 +366,7 @@ def test_group_by_dialog_reads_headers_then_asks(window: MainWindow, qtbot: Any,
     texts = seen[0]
     assert texts.index("FILTER    2 values") < texts.index("OBSERVER    1 value")  # one value only: last
     assert window.files.name(window.files.groups()[0]) == "Group 1 · V · 10"  # in ticking order
+    qtbot.waitUntil(lambda: not window.findChildren(groupby.GroupByDialog), timeout=10000)  # it held every header
 
 
 def test_group_by_dialog(qtbot: Any, frames: list[Path]) -> None:
@@ -412,6 +414,7 @@ def test_group_by_cancel_and_errors(window: MainWindow, qtbot: Any, frames: list
     assert dialog is not None
     qtbot.waitUntil(lambda: dialog.ended, timeout=10000)
     assert window.files.groups()[1] is group  # rejected: nothing changes
+    qtbot.waitUntil(lambda: not window.findChildren(groupby.GroupByDialog), timeout=10000)
     frames[1].unlink()
     dialog = window.files.ask_group_by()
     assert dialog is not None
@@ -696,6 +699,59 @@ def test_stop_all_drops_waiting_jobs(window: MainWindow, qtbot: Any) -> None:
     window.jobs.stop_all()
     gate.set()
     assert window.jobs.wait(10000) and not ran
+
+
+@pytest.mark.parametrize("ending", ["done", "failed", "cancelled", "cancelled while it waits", "dropped"])
+def test_a_job_that_has_ended_frees_what_it_was_given(ending: str, window: MainWindow, qtbot: Any, long_job: Any,
+                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    """On the main thread, also while somebody still holds the job (issue #191)."""
+    monkeypatch.setattr(logging.getLogger("myrafgui.jobs"), "disabled", True)  # pytest keeps the errors in the log
+
+    class Given:
+        """Something large."""
+
+    freed: list[threading.Thread] = []
+    told: list[str] = []
+
+    def submit() -> Job:
+        for_work, for_answer = Given(), Given()
+        for given in (for_work, for_answer):
+            weakref.finalize(given, lambda: freed.append(threading.current_thread()))
+
+        def work(progress: Any, cancel: threading.Event, given: Given = for_work) -> str:
+            progress.start("Working", [1])
+            if ending == "cancelled":
+                cancel.wait(10)
+                raise Cancelled("stopped")
+            if ending == "failed":
+                raise ValueError("bad value")
+            return "result"
+
+        def answer(name: str) -> Any:
+            return lambda *result, given=for_answer: told.append(name)
+
+        return window.jobs.submit("work", work, answer("result"), answer("error"), answer("cancelled"),
+                                  lambda job: job.reporter.started.connect(answer("progress")))
+
+    waits = ending in ("cancelled while it waits", "dropped")
+    end = long_job(window) if waits else None
+    job = submit()
+    if ending == "cancelled":
+        qtbot.waitUntil(lambda: window.jobs.current is job, timeout=10000)
+    assert not freed
+    if ending == "dropped":
+        window.jobs.stop_all()
+    elif ending.startswith("cancelled"):
+        window.jobs.cancel(job)
+    if end is None:
+        qtbot.waitUntil(lambda: not window.jobs.busy(), timeout=10000)
+    else:
+        assert job.cancel.is_set() and not window.jobs.waiting()  # at once: the long job still runs
+        end.set()
+    assert freed == [threading.main_thread()] * 2 and job.fn is None
+    assert told == {"done": ["progress", "result"], "failed": ["progress", "error"],
+                    "cancelled": ["progress", "cancelled"], "cancelled while it waits": ["cancelled"],
+                    "dropped": []}[ending]
 
 
 @pytest.mark.parametrize("stored", [True, False])

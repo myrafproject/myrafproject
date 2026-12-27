@@ -395,9 +395,9 @@ class FileTree(QtCore.QObject):
     def choose_keys(self, group: QtWidgets.QTreeWidgetItem, headers: Headers) -> list[QtWidgets.QTreeWidgetItem]:
         """Show the Group by dialog for ``group`` and split it by the keywords chosen; return the new groups."""
         chooser = GroupByDialog(self.window, headers)
-        if chooser.exec() != QtWidgets.QDialog.DialogCode.Accepted:
-            return []
-        return self.group_by(group, chooser.chosen(), headers)
+        chosen = chooser.chosen() if chooser.exec() == QtWidgets.QDialog.DialogCode.Accepted else None
+        chooser.deleteLater()  # else the window keeps it, and with it the headers of all the images
+        return [] if chosen is None else self.group_by(group, chosen, headers)
 
     def group_by(self, group: QtWidgets.QTreeWidgetItem, keys: str | Sequence[str],
                  headers: Headers | None = None) -> list[QtWidgets.QTreeWidgetItem]:
