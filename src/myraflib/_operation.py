@@ -7,6 +7,8 @@
   ``FitsArray._images_of``.
 
 Both marks write what ``save_to`` does into the method's docstring, so that it stands here only.
+
+Both classes have their operators, ``+ - * / **``, from :class:`Operators`.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Callable
 from functools import wraps
-from typing import Any, cast
+from typing import Any, Self, cast
 
 IMAGE = """\
 Without ``save_to`` this image changes in place, in its file too, and is returned.
@@ -62,3 +64,44 @@ def _place_of_save_to(method: Callable[..., Any]) -> int:
 def _add_text(method: Callable[..., Any], text: str) -> None:
     if method.__doc__:  # Python leaves them out with -OO
         method.__doc__ = f"{inspect.cleandoc(method.__doc__)}\n\n{text}\n"
+
+
+class Operators:
+    """``+ - * / **`` with a number, an array or images on either side; ``_operator`` says what they return.
+
+    They always make new images: an image that stands in a calculation does not change.
+    """
+
+    # numpy leaves ``array * image`` to these classes, instead of making an array of images.
+    __array_ufunc__ = None
+
+    def _operator(self, other: Any, operator: str, reverse: bool = False) -> Any:
+        """Return ``self <operator> other``, or with ``reverse`` ``other <operator> self``."""
+        raise NotImplementedError
+
+    def __add__(self, other: Any) -> Self:
+        return self._operator(other, "+")
+
+    def __radd__(self, other: Any) -> Self:
+        return self._operator(other, "+", reverse=True)
+
+    def __sub__(self, other: Any) -> Self:
+        return self._operator(other, "-")
+
+    def __rsub__(self, other: Any) -> Self:
+        return self._operator(other, "-", reverse=True)
+
+    def __mul__(self, other: Any) -> Self:
+        return self._operator(other, "*")
+
+    def __rmul__(self, other: Any) -> Self:
+        return self._operator(other, "*", reverse=True)
+
+    def __truediv__(self, other: Any) -> Self:
+        return self._operator(other, "/")
+
+    def __rtruediv__(self, other: Any) -> Self:
+        return self._operator(other, "/", reverse=True)
+
+    def __pow__(self, other: Any) -> Self:
+        return self._operator(other, "**")

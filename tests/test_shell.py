@@ -301,7 +301,7 @@ def test_status_bar_follows_the_jobs(window: MainWindow, qtbot: Any) -> None:
 
 def test_status_bar_shows_the_cursor(window: MainWindow, frames: list[Path]) -> None:
     viewer = window.display(frames[:1], "frame0")
-    viewer._motion(None, None, 2.0, 3.0)
+    viewer.point_at(2.0, 3.0)
     assert window.status.cursor.text() == "x 2.0  y 3.0 (0-based)   1"
     window.add_window(QtWidgets.QLabel("x"), "x")  # another window: no position
     assert window.status.cursor.text() == ""
@@ -309,10 +309,10 @@ def test_status_bar_shows_the_cursor(window: MainWindow, frames: list[Path]) -> 
 
 def test_status_bar_follows_the_viewer_where_the_mouse_was(window: MainWindow, frames: list[Path]) -> None:
     first, second = (window.display(frames, title) for title in ("first", "second"))
-    first._motion(None, None, 2.0, 3.0)
+    first.point_at(2.0, 3.0)
     first.step(1)
     assert window.status.cursor.text() == "x 2.0  y 3.0 (0-based)   2"
-    second._motion(None, None, 1.0, 1.0)
+    second.point_at(1.0, 1.0)
     first.step(1)  # as when it plays in the background
     assert first.ui.valueValue.text() == "3" and window.status.cursor.text() == "x 1.0  y 1.0 (0-based)   1"
     window.add_window(QtWidgets.QLabel("x"), "x")

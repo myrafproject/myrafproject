@@ -24,9 +24,10 @@ from ginga.canvas.CanvasObject import get_canvas_types
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from myrafgui import picture, style
-from myrafgui.canvas import CanvasView, format_number
+from myrafgui.canvas import CanvasView, format_number, ginga_image
+from myrafgui.frames import Frame, pixel_value, unreadable
 from myrafgui.room import LINES, Line
-from myrafgui.viewer import Frame, Viewer, ginga_image, pixel_value, unreadable
+from myrafgui.viewer import Viewer
 from myrafgui.widgets import ElidedLabel
 from myraflib.files import file_stem
 from myraflib.fits import Fits
@@ -252,16 +253,15 @@ class CompareViewer(Viewer):
             info["wcs"] = f"{'B' if self.pointed is self.second else 'A'}  {info['wcs']}"
         return info
 
-    def _motion(self, view: Any, button: Any, data_x: float, data_y: float) -> bool:
-        super()._motion(view, button, data_x, data_y)
+    def point_at(self, x: float, y: float, view: CanvasView | None = None) -> None:
+        super().point_at(x, y, view)
         radius = CURSOR_SIZE * self.canvas.ratio / self.canvas.get_scale()
         self._clear_crosses()
         for place, other in enumerate(self.canvases):
             if other is not view and other.get_image() is not None:
-                self._crosses[place] = get_canvas_types().Point(data_x, data_y, radius, style="cross",
+                self._crosses[place] = get_canvas_types().Point(x, y, radius, style="cross",
                                                                 color="lightgreen", linewidth=other.ratio)
                 other.get_canvas().add(self._crosses[place])
-        return False
 
     def _left(self, view: Any, *args: Any) -> bool:
         """The mouse left an image: no cursor on the others."""

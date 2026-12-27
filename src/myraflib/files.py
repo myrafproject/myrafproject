@@ -13,12 +13,13 @@ is in a file before it reads it, or which files a command will write, as the for
 from myraflib._calibration import read_kernel
 from myraflib._convert import output_file
 from myraflib._extensions import file_and_hdu
+from myraflib._output import file_stem, frame_names, picture_names, single_names
 from myraflib._planes import Planes
 from myraflib._readers import (
     AdvInfo, Cube, adv_info, cubes, date_obs, is_adv, parse_start, planes_of, video_info, video_start,
 )
 from myraflib._writing import replacing
-from myraflib.fitsarray import file_stem, frame_names, picture_names, replace_files, single_names
+from myraflib.fitsarray import replace_files
 
 __all__ = [
     "file_stem", "file_and_hdu", "output_file", "frame_names", "picture_names", "single_names",

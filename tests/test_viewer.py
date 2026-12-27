@@ -20,9 +20,12 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from myrafgui import app, room, settings, style, tools, viewer  # noqa: E402
 from myrafgui.compare import CompareViewer  # noqa: E402
+from myrafgui.frames import Frame, FrameCache, load_frame  # noqa: E402
 from myrafgui.main_window import MainWindow  # noqa: E402
+from myrafgui.panels import PANEL_ZOOM  # noqa: E402
 from myrafgui.picking import MarkPicker  # noqa: E402
-from myrafgui.viewer import FrameCache, Viewer  # noqa: E402
+from myrafgui.playing import BLINK_RATE  # noqa: E402
+from myrafgui.viewer import Viewer  # noqa: E402
 from myrafgui.widgets import ElidedLabel  # noqa: E402
 from myraflib.config import config  # noqa: E402
 from myraflib.fits import Fits  # noqa: E402
@@ -87,7 +90,7 @@ def test_info_panel(qtbot: Any, solved: Path, frames: list[Path]) -> None:
     assert info["image"] == "x 10.0  y 20.0 (0-based)" and info["value"]
     assert info["wcs"].startswith("α ") and "δ " in info["wcs"]  # sample.fits is plate solved
     assert shown.info(-5, 3)["value"] == "" and shown.info(-5, 3)["wcs"] == ""  # outside the image
-    shown._motion(None, None, 1.0, 2.0)
+    shown.point_at(1.0, 2.0)
     assert shown.ui.imageValue.text().startswith("x 1.0  y 2.0") and shown.ui.wcsValue.text()
     plain = _viewer(qtbot, frames[:1])
     assert plain.info(3, 2) == {"image": "x 3.0  y 2.0 (0-based)", "value": "63", "wcs": ""}  # no WCS
@@ -97,21 +100,21 @@ def test_info_panel(qtbot: Any, solved: Path, frames: list[Path]) -> None:
 
 def test_panner_and_magnifier(qtbot: Any, solved: Path) -> None:
     shown = _viewer(qtbot, [solved])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() < 1, timeout=5000)  # fitted: the whole image
-    assert shown._pan_box is not None
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() < 1, timeout=5000)  # fitted: the whole image
+    assert shown.panels._box is not None
     shown.ui.groupZoom.click()
     shown.ui.zoomIn.click()
     assert shown.ui.viewValue.text().startswith("Zoom ")
-    shown._motion(None, None, 50.0, 60.0)
-    assert shown.magnifier.get_pan() == (50.0, 60.0)
-    assert shown.magnifier.get_scale() == pytest.approx(shown.canvas.get_scale() * viewer.PANEL_ZOOM)
+    shown.point_at(50.0, 60.0)
+    assert shown.panels.magnifier.get_pan() == (50.0, 60.0)
+    assert shown.panels.magnifier.get_scale() == pytest.approx(shown.canvas.get_scale() * PANEL_ZOOM)
     shown.ui.zoomOut.click()
     shown.set_color_map("heat")
-    assert shown.panner.get_rgbmap().get_cmap().name == "heat"  # shared with the main view
+    assert shown.panels.panner.get_rgbmap().get_cmap().name == "heat"  # shared with the main view
     assert shown.colorbar.get_rgbmap().get_cmap().name == "heat"
-    widget = shown.panner.get_widget()
+    widget = shown.panels.panner.get_widget()
     target = widget.rect().center()
-    x, y = _position(shown.panner, target)
+    x, y = _position(shown.panels.panner, target)
     qtbot.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, pos=target)
     assert shown.canvas.get_pan() == pytest.approx((x, y))
     qtbot.mouseClick(widget, QtCore.Qt.MouseButton.RightButton, pos=QtCore.QPoint(2, 2))
@@ -121,18 +124,18 @@ def test_panner_and_magnifier(qtbot: Any, solved: Path) -> None:
 def test_the_magnifier_stays_with_the_mouse(qtbot: Any, frames: list[Path]) -> None:
     """Also when another image comes, or the view is zoomed, while the mouse is held still."""
     def place() -> tuple[float, float]:
-        assert shown.magnifier.get_image() is shown.image
-        return shown.magnifier.get_pan()
+        assert shown.panels.magnifier.get_image() is shown.image
+        return shown.panels.magnifier.get_pan()
 
     shown = _viewer(qtbot, frames)
     shown.step(1)
     assert place() == (14.5, 9.5)  # the middle: the mouse has not been here yet
-    shown._motion(shown.canvas, None, 5.0, 6.0)
+    shown.point_at(5.0, 6.0, shown.canvas)
     shown.step(1)
     assert place() == (5.0, 6.0)
     for button in (shown.ui.play, shown.ui.blink):
         button.click()
-        shown._tick()
+        shown.player._tick()
         button.click()
         assert place() == (5.0, 6.0)
     shown.reload([shown.paths[shown.index]])
@@ -140,9 +143,10 @@ def test_the_magnifier_stays_with_the_mouse(qtbot: Any, frames: list[Path]) -> N
     qtbot.wait(100)  # the first fit is over
     shown.ui.oneToOne.click()
     shown.ui.zoomIn.click()
-    qtbot.waitUntil(lambda: shown.magnifier.get_scale() == pytest.approx(shown.canvas.get_scale() * viewer.PANEL_ZOOM),
+    magnifier = shown.panels.magnifier
+    qtbot.waitUntil(lambda: magnifier.get_scale() == pytest.approx(shown.canvas.get_scale() * PANEL_ZOOM),
                     timeout=5000)
-    shown._motion(shown.canvas, None, -4.0, 6.0)  # beside the image: nothing to stay with
+    shown.point_at(-4.0, 6.0, shown.canvas)  # beside the image: nothing to stay with
     shown.step(1)
     assert place() == (14.5, 9.5)
 
@@ -198,7 +202,7 @@ def test_turning_and_flipping_can_be_seen(qtbot: Any, frames: list[Path]) -> Non
 def test_a_turned_image_is_fitted_again(qtbot: Any, frames: list[Path]) -> None:
     """The panner always shows the whole image; the view does until the user zooms."""
     shown = _viewer(qtbot, frames[:1])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() > 1, timeout=5000)
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() > 1, timeout=5000)
 
     def beyond(view: Any) -> float:
         """How far the image's corners are outside of the window, in its pixels: 0 or less when all is seen."""
@@ -208,13 +212,13 @@ def test_a_turned_image_is_fitted_again(qtbot: Any, frames: list[Path]) -> None:
     for turn in (*[lambda: _turn(shown.canvas, 120, QtCore.Qt.KeyboardModifier.ShiftModifier)] * 9,
                  shown.ui.rotate90.click, shown.ui.reset.click):
         turn()
-        for view in (shown.canvas, shown.panner):
+        for view in (shown.canvas, shown.panels.panner):
             assert beyond(view) == pytest.approx(0, abs=1.5)  # neither cut nor smaller than need be
     shown.ui.zoomIn.click()
     zoom = shown.canvas.get_scale()
     shown.rotate(45)
     assert shown.canvas.get_scale() == zoom and beyond(shown.canvas) > 10
-    assert beyond(shown.panner) == pytest.approx(0, abs=1.5)
+    assert beyond(shown.panels.panner) == pytest.approx(0, abs=1.5)
 
 
 def _colour(view: Any, x: float, y: float) -> int:
@@ -272,8 +276,8 @@ def test_a_value_has_one_colour_in_every_view(qtbot: Any, tmp_path: Path) -> Non
         for zoom, centre in ((4.0, (40, 40)), (20.0, (30, 30)), (20.0, (29, 31))):
             shown.canvas.scale_to(zoom, zoom)
             shown.canvas.set_pan(*centre)
-            shown._magnify(30, 30)
-            colours += [_colour(view, 30, 30) for view in (shown.canvas, shown.magnifier)]
+            shown.panels.magnify(30, 30)
+            colours += [_colour(view, 30, 30) for view in (shown.canvas, shown.panels.magnifier)]
         assert len(set(colours)) == 1 and 0 < colours[0] < 255
 
 
@@ -311,11 +315,12 @@ def test_thin_images_are_drawn(qtbot: Any, tmp_path: Path, shape: tuple[int, int
         low, high = shown.levels()
         assert data.min() <= low <= high <= data.max() and (low < high or shape == (1, 1))
     shown.canvas.cut_levels(0, 550)  # white from the middle on, and no pixel as dark as the background
-    for view in (shown.canvas, shown.panner):
+    panner = shown.panels.panner
+    for view in (shown.canvas, panner):
         window, zoom = view.get_window_size()[0], view.get_scale()
         columns, rows = _drawn(view)
-        assert columns == pytest.approx(max(1, zoom * shape[1]), abs=2) or view is shown.panner  # with its green box
-        assert rows == pytest.approx(max(1, zoom * shape[0]), abs=2) or view is shown.panner
+        assert columns == pytest.approx(max(1, zoom * shape[1]), abs=2) or view is panner  # with its green box
+        assert rows == pytest.approx(max(1, zoom * shape[0]), abs=2) or view is panner
         assert zoom == pytest.approx(window / side, rel=0.01)
     shown.canvas.scale_to(8, 8)
     shown.canvas.set_pan(0, 0)
@@ -375,8 +380,8 @@ def test_unreadable_and_empty(qtbot: Any, tmp_path: Path) -> None:
     shown = _viewer(qtbot, [missing])
     assert "cannot be read" in shown.ui.fileValue.text() and shown.frame is None
     assert shown.info(1, 1) == {"image": "x 1.0  y 1.0 (0-based)", "value": "", "wcs": ""}
-    shown._update_panels()  # no image: nothing to do
-    shown._magnify(1, 1)
+    shown.panels.refresh()  # no image: nothing to do
+    shown.panels.magnify(1, 1)
     with pytest.raises(ValueError):
         shown.set_frames([])
 
@@ -405,7 +410,7 @@ def test_ra_and_dec_are_icrs_for_every_kind_of_axes(qtbot: Any, tmp_path: Path, 
     shown.copy_position(49, 49)
     assert QtWidgets.QApplication.clipboard().text() == " ".join(["49.00", "49.00", *wcs.split()[1::2]])
     with qtbot.waitSignal(shown.cursor_moved) as moved:  # the other lines and the status bar in every case
-        shown._motion(shown.canvas, None, 0.0, 0.0)
+        shown.point_at(0.0, 0.0, shown.canvas)
     assert moved.args == ["x 0.0  y 0.0 (0-based)", "7"] and shown.ui.valueValue.text() == "7"
     corner = shown.ui.wcsValue.text()
     assert "nan" not in corner and (corner == "") == (wcs == "" or "step" in keywords)  # no sky beside an all-sky map
@@ -447,9 +452,9 @@ def test_frames_step_and_loop(qtbot: Any, frames: list[Path]) -> None:
 
 def _is_empty(shown: Viewer) -> bool:
     """Return whether nothing of an image is left: in the view, the panner (and its box), the magnifier, the lines."""
-    views = (shown.canvas, shown.panner, shown.magnifier)
+    views = (shown.canvas, shown.panels.panner, shown.panels.magnifier)
     lines = (shown.ui.objectValue, shown.ui.valueValue, shown.ui.wcsValue)
-    return (shown.frame is None and all(view.get_image() is None for view in views) and shown._pan_box is None
+    return (shown.frame is None and all(view.get_image() is None for view in views) and shown.panels._box is None
             and not any(line.text() for line in lines))
 
 
@@ -465,7 +470,7 @@ def test_an_image_that_cannot_be_read_leaves_the_view_empty(qtbot: Any, frames: 
     shown.canvas.set_pan(12, 8)
     shown.canvas.rotate(30)
     shown.ui.flipX.click()
-    shown._motion(None, None, 5.0, 5.0)
+    shown.point_at(5.0, 5.0)
     before = state()
     assert shown.ui.valueValue.text() == "1155" and not _is_empty(shown)
     shown.ui.next.click()
@@ -476,12 +481,13 @@ def test_an_image_that_cannot_be_read_leaves_the_view_empty(qtbot: Any, frames: 
     assert shown.ui.fileValue.text() == f"frame2.fits: {reason}"
     assert shown.canvas.get_widget().toolTip() == shown.ui.fileValue.toolTip()  # for a viewer too small for the lines
     assert _is_empty(shown)
-    shown._motion(None, None, 5.0, 5.0)
+    shown.point_at(5.0, 5.0)
     assert _is_empty(shown) and shown.ui.imageValue.text() == "x 5.0  y 5.0 (0-based)"
     shown.ui.next.click()
     assert shown.ui.frameLabel.text() == "4 / 4" and shown.ui.fileValue.toolTip() == str(frames[3])
     assert shown.canvas.get_widget().toolTip() == ""
-    assert state() == before and shown.panner.get_image() is shown.magnifier.get_image() is shown.image is not None
+    assert state() == before and shown.image is not None
+    assert shown.panels.panner.get_image() is shown.panels.magnifier.get_image() is shown.image
     shown.ui.frame.setValue(2)
     assert shown.ui.frameLabel.text() == "3 / 4" and _is_empty(shown)
     fits.PrimaryHDU(np.ones((20, 30), dtype=np.float32)).writeto(frames[2], overwrite=True)
@@ -512,12 +518,12 @@ def test_value_and_wcs_belong_to_the_image_shown(qtbot: Any, tmp_path: Path) -> 
     shown.value_changed.connect(lambda position, value: changed.append((position, value)))
     shown.step(1)
     assert lines() == ("", "") and changed == []  # the mouse has not been here yet
-    shown._motion(shown.canvas, None, 5.0, 5.0)
+    shown.point_at(5.0, 5.0, shown.canvas)
     assert lines() == ("1", "α 01:00:00.00  δ +20:00:00.0")
     shown.step(1)
     assert lines() == ("2", "α 02:00:00.00  δ +20:00:00.0")
     shown.ui.play.click()
-    shown._tick()
+    shown.player._tick()
     assert shown.index == 0 and lines() == ("0", "α 00:00:00.00  δ +20:00:00.0")
     shown.ui.play.click()
     fits.PrimaryHDU(np.full((20, 30), 7, dtype=np.float32)).writeto(paths[0], overwrite=True)
@@ -559,7 +565,7 @@ def test_the_lines_follow_the_pixel_under_the_mouse(qtbot: Any, tmp_path: Path) 
     follows(move)
     follows(lambda: shown.canvas.rotate(30))
     follows(shown.reset_view)
-    follows(lambda: shown._zoom(2))
+    follows(lambda: shown.zoom(2))
     follows(shown.fit)
     follows(lambda: shown.step(1))  # an image of another size
     place += QtCore.QPoint(-30, 10)
@@ -569,7 +575,7 @@ def test_the_lines_follow_the_pixel_under_the_mouse(qtbot: Any, tmp_path: Path) 
     follows(move)
     before = shown.ui.imageValue.text()
     QtWidgets.QApplication.sendEvent(widget, QtCore.QEvent(QtCore.QEvent.Type.Leave))  # for a button
-    shown._zoom(2)
+    shown.zoom(2)
     qtbot.waitUntil(lambda: not shown.canvas.is_redraw_pending(), timeout=5000)
     assert shown.ui.imageValue.text() == before != line()
     follows(lambda: QtWidgets.QApplication.sendEvent(widget, QtGui.QEnterEvent(
@@ -601,7 +607,7 @@ def test_the_reason_why_a_file_cannot_be_read(qtbot: Any, tmp_path: Path, make: 
 def test_the_image_areas_refuse_files(qtbot: Any, frames: list[Path]) -> None:
     """As the rest of the window does. ginga would take them, and nothing would come of it."""
     shown = _viewer(qtbot, frames[:1])
-    for view in (shown.canvas, shown.panner, shown.magnifier, shown.colorbar):
+    for view in (shown.canvas, shown.panels.panner, shown.panels.magnifier, shown.colorbar):
         assert not view.get_widget().acceptDrops()
 
 
@@ -610,7 +616,7 @@ def test_playing_and_limits_at_an_unreadable_image(qtbot: Any, frames: list[Path
     shown = _viewer(qtbot, frames)
     shown.step(1)
     shown.ui.blink.click()
-    shown._tick()
+    shown.player._tick()
     assert shown.index == 2 and shown.canvas.get_image() is None
     shown.ui.blink.click()  # stopped on it: the panner and the magnifier catch up
     assert _is_empty(shown)
@@ -636,31 +642,63 @@ def test_limits_stay_unless_per_frame(qtbot: Any, frames: list[Path]) -> None:
     shown.ui.perFrame.setChecked(False)
 
 
+def test_playing_starts_at_the_speed_of_the_settings(qtbot: Any, frames: list[Path]) -> None:
+    config.set("display.interval", 250)
+    shown = _viewer(qtbot, frames)
+    assert shown.ui.fps.value() == 4
+    shown.player.play()
+    assert shown.player.timer.interval() == 250
+
+
+def test_the_panels_wait_while_frames_play(qtbot: Any, frames: list[Path]) -> None:
+    config.set("display.interval", 1000)
+    shown = _viewer(qtbot, frames)
+    qtbot.wait(100)  # the first fit is over
+    shown.player.play()
+    box, scale = shown.panels._box, shown.panels.magnifier.get_scale()
+    shown.zoom(4)
+    shown.point_at(5, 5)
+    shown.canvas.redraw_now()
+    assert shown.panels._box is box and shown.panels.magnifier.get_scale() == scale
+    shown.player.stop()
+    assert shown.panels._box is not box and shown.panels.magnifier.get_scale() > scale
+
+
+def test_the_view_line_has_the_angle_at_once(qtbot: Any, frames: list[Path]) -> None:
+    shown = _viewer(qtbot, frames)
+    qtbot.wait(100)  # the first fit is over
+    shown.rotate(30)
+    assert "Angle 30°" in shown.ui.viewValue.text()
+    shown.ui.oneToOne.click()
+    shown.rotate(-50)  # not fitted
+    assert shown.ui.viewValue.text() == "Zoom 1  Angle -20°"
+
+
 def test_play_and_pause(qtbot: Any, frames: list[Path]) -> None:
     shown = _viewer(qtbot, frames)
     shown.ui.fps.setValue(50)
     shown.ui.play.click()
-    assert shown.timer.isActive() and shown.timer.interval() == 20 and shown.ui.play.text() == "⏸"
+    assert shown.player.timer.isActive() and shown.player.timer.interval() == 20 and shown.ui.play.text() == "⏸"
     shown.ui.fps.setValue(25)
-    assert shown.timer.interval() == 40
+    assert shown.player.timer.interval() == 40
     qtbot.waitUntil(lambda: shown.index == 3, timeout=5000)
-    assert shown.panner.get_image() is not shown.image  # not redrawn while playing
-    shown._motion(None, None, 1.0, 1.0)
+    assert shown.panels.panner.get_image() is not shown.image  # not redrawn while playing
+    shown.point_at(1.0, 1.0)
     shown.ui.play.click()
-    assert shown.panner.get_image() is shown.image  # caught up on stop
-    assert not shown.timer.isActive() and shown.ui.play.text() == "▶"
+    assert shown.panels.panner.get_image() is shown.image  # caught up on stop
+    assert not shown.player.timer.isActive() and shown.ui.play.text() == "▶"
     shown.ui.loop.setChecked(False)
     shown.show_frame(3)
     for _ in range(2):  # from the last frame, it starts again from the first
         seen: list[int] = []
         shown.frame_changed.connect(seen.append)
         shown.ui.play.click()
-        qtbot.waitUntil(lambda: not shown.timer.isActive(), timeout=5000)  # stops at the last frame
+        qtbot.waitUntil(lambda: not shown.player.timer.isActive(), timeout=5000)  # stops at the last frame
         shown.frame_changed.disconnect(seen.append)
         assert seen == [0, 1, 2, 3] and shown.index == 3 and not shown.ui.play.isChecked()
     one = _viewer(qtbot, frames[:1])
-    one.set_playing(True)
-    assert not one.timer.isActive()
+    one.player.play()
+    assert not one.player.timer.isActive()
 
 
 def test_keys(qtbot: Any, frames: list[Path]) -> None:
@@ -676,7 +714,7 @@ def test_keys(qtbot: Any, frames: list[Path]) -> None:
     shortcuts["Left"].activated.emit()
     assert shown.index == 3
     shortcuts["Space"].activated.emit()
-    assert shown.timer.isActive()
+    assert shown.player.timer.isActive()
     shortcuts["Space"].activated.emit()
     shortcuts["Home"].activated.emit()
 
@@ -705,14 +743,14 @@ def test_the_frames_in_memory_are_limited(qtbot: Any, tmp_path: Path, monkeypatc
     data, paths = np.zeros((20, 30), np.float32), [tmp_path / f"frame{index:02d}.fits" for index in range(40)]
     for path in paths:
         fits.PrimaryHDU(data).writeto(path)
-    read, load = [], viewer.load_frame
+    read, load = [], load_frame
 
-    def spy(path: Path) -> viewer.Frame:
+    def spy(path: Path) -> Frame:
         frame = load(path)
         read.append(weakref.ref(frame))
         return frame
 
-    monkeypatch.setattr(viewer, "load_frame", spy)
+    monkeypatch.setattr("myrafgui.frames.load_frame", spy)
     shown = _viewer(qtbot, paths)
     shown.cache.size = size
     for steps in (range(40), range(39, -1, -7), range(0, 40, 9), range(30)):
@@ -733,15 +771,15 @@ def test_frames_passed_quickly_are_not_read_ahead(qtbot: Any, tmp_path: Path, mo
     paths = [tmp_path / f"{index:02d}.fits" for index in range(40)]
     for path in paths:
         fits.PrimaryHDU(np.zeros((20, 30), np.float32)).writeto(path)
-    ahead, go_on, load = [], threading.Event(), viewer.load_frame
+    ahead, go_on, load = [], threading.Event(), load_frame
 
-    def slow(path: Path) -> viewer.Frame:
+    def slow(path: Path) -> Frame:
         if threading.current_thread() is not threading.main_thread():
             ahead.append(path.stem)
             go_on.wait(10)
         return load(path)
 
-    monkeypatch.setattr(viewer, "load_frame", slow)
+    monkeypatch.setattr("myrafgui.frames.load_frame", slow)
     shown = _viewer(qtbot, paths)
     for index in range(0, 40, 5):
         shown.ui.frame.setValue(index)
@@ -769,27 +807,28 @@ def test_blink_two_frames(qtbot: Any, frames: list[Path]) -> None:
     shown.ui.fps.setValue(20)
     shown.show_frame(3)
     shown.ui.blink.click()
-    assert shown.running == "blink" and shown.ui.fps.value() == viewer.BLINK_RATE and shown.timer.interval() == 500
+    assert shown.player.running == "blink" and shown.player.timer.interval() == 500
+    assert shown.ui.fps.value() == BLINK_RATE
     shown.ui.fps.setValue(50)
     seen = []
     shown.frame_changed.connect(seen.append)
     qtbot.waitUntil(lambda: len(seen) >= 4, timeout=5000)
     assert seen[:4] == [0, 3, 0, 3]  # the last frame and, wrapping, the first
     shown.ui.play.click()  # one or the other
-    assert shown.running == "play" and not shown.ui.blink.isChecked() and shown.ui.fps.value() == 20
+    assert shown.player.running == "play" and not shown.ui.blink.isChecked() and shown.ui.fps.value() == 20
     shown.ui.blink.click()
-    assert shown.running == "blink" and not shown.ui.play.isChecked() and shown.ui.play.text() == "▶"
+    assert shown.player.running == "blink" and not shown.ui.play.isChecked() and shown.ui.play.text() == "▶"
     assert shown.ui.fps.value() == 50  # each keeps its own speed
     shown.ui.blink.click()
-    assert not shown.timer.isActive() and shown.ui.fps.value() == 20
+    assert not shown.player.timer.isActive() and shown.ui.fps.value() == 20
     shown.show_frame(0)
-    shown.set_blinking(True)
+    shown.player.blink()
     shown.show_frame(2)  # the user goes elsewhere
-    qtbot.waitUntil(lambda: not shown.timer.isActive(), timeout=5000)
+    qtbot.waitUntil(lambda: not shown.player.timer.isActive(), timeout=5000)
     assert shown.index == 2 and not shown.ui.blink.isChecked()
     one = _viewer(qtbot, frames[:1])
-    one.set_blinking(True)
-    assert not one.timer.isActive() and not one.ui.blink.isChecked()
+    one.player.blink()
+    assert not one.player.timer.isActive() and not one.ui.blink.isChecked()
 
 
 # ----- the menu -------------------------------------------------------------------------
@@ -830,7 +869,7 @@ def test_copy_the_cursors_position(qtbot: Any, frames: list[Path]) -> None:
     clipboard.setText("before")
     shown.copy_position()  # the mouse was never on the image
     assert clipboard.text() == "before"
-    shown._motion(None, None, 3.25, 4.0)
+    shown.point_at(3.25, 4.0)
     shown.activateWindow()
     shown.canvas.get_widget().setFocus()
     qtbot.waitUntil(shown.canvas.get_widget().hasFocus, timeout=5000)
@@ -848,9 +887,9 @@ def test_copy_the_cursors_position(qtbot: Any, frames: list[Path]) -> None:
 
 def test_closing_stops_playing(qtbot: Any, frames: list[Path]) -> None:
     shown = _viewer(qtbot, frames)
-    shown.set_playing(True)
+    shown.player.play()
     shown.close()
-    assert not shown.timer.isActive()
+    assert not shown.player.timer.isActive()
 
 
 # ----- from the file tree ---------------------------------------------------------------
@@ -915,7 +954,7 @@ def test_double_click_reuses_the_active_viewer(window: MainWindow, qtbot: Any, f
 def test_mouse_pans_and_sets_contrast(qtbot: Any, solved: Path) -> None:
     """Through ginga's own event handling, as a real mouse would (its features start switched off)."""
     shown = _viewer(qtbot, [solved])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() < 1, timeout=5000)  # ginga has laid out its views
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() < 1, timeout=5000)  # ginga has laid out its views
     widget = shown.canvas.get_widget()
     centre = widget.rect().center()
     settings = shown.canvas.get_settings()
@@ -931,7 +970,7 @@ def test_mouse_pans_and_sets_contrast(qtbot: Any, solved: Path) -> None:
 def test_a_quick_drag_keeps_up_with_the_mouse(qtbot: Any, solved: Path, button: Any) -> None:
     """ginga would leave out the moves that come while a redraw waits."""
     shown = _viewer(qtbot, [solved])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() < 1, timeout=5000)
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() < 1, timeout=5000)
     view, widget, types = shown.canvas, shown.canvas.get_widget(), QtCore.QEvent.Type
     start = QtCore.QPointF(40, 90)
     pixel = pytest.approx(_position(view, start), abs=1e-6)
@@ -961,7 +1000,7 @@ def _turn(view: Any, units: int, keys: Any = QtCore.Qt.KeyboardModifier.NoModifi
 def test_the_wheel_with_shift_rotates(qtbot: Any, frames: list[Path], sideways: bool) -> None:
     """The key is the one of the wheel's event: the image need not have been clicked before."""
     shown = _viewer(qtbot, frames[:1])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() > 1, timeout=5000)
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() > 1, timeout=5000)
     scale = shown.canvas.get_scale()
     for units, angle in ((120, 5), (120, 10), (-120, 5), (-240, 355), (120, 0), (30, 0), (90, 5), (-120, 0)):
         _turn(shown.canvas, units, QtCore.Qt.KeyboardModifier.ShiftModifier, sideways=sideways)
@@ -973,7 +1012,7 @@ def test_the_wheel_with_shift_rotates(qtbot: Any, frames: list[Path], sideways: 
 def test_every_notch_of_the_wheel_zooms_the_same(qtbot: Any, solved: Path, keys: Any) -> None:
     """The pixel under the mouse stays under it. At both ends, some of the image is left to see."""
     shown = _viewer(qtbot, [solved])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() < 1, timeout=5000)
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() < 1, timeout=5000)
     view = shown.canvas
     place = QtCore.QPointF(40.5, 90.25)  # between the pixels, as it can be on a scaled screen
     fitted, pixel = view.get_scale(), _position(view, place)
@@ -995,7 +1034,7 @@ def test_every_notch_of_the_wheel_zooms_the_same(qtbot: Any, solved: Path, keys:
 
 def test_a_touchpad_pans_and_zooms(qtbot: Any, solved: Path) -> None:
     shown = _viewer(qtbot, [solved])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() < 1, timeout=5000)
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() < 1, timeout=5000)
     view, place, by = shown.canvas, QtCore.QPointF(40, 90), QtCore.QPointF(-12, 30)
     shown.canvas.rotate(30)
     scale, pixel = view.get_scale(), _position(view, place)
@@ -1023,7 +1062,7 @@ def test_nothing_to_zoom_in_an_empty_view(qtbot: Any, tmp_path: Path) -> None:
 def test_only_the_viewers_own_keys_work(qtbot: Any, frames: list[Path]) -> None:
     """ginga has more than 40 that change the image: a colon takes new limits for every frame from then on."""
     shown = _viewer(qtbot, frames[:1])
-    qtbot.waitUntil(lambda: shown.panner.get_scale() > 1, timeout=5000)
+    qtbot.waitUntil(lambda: shown.panels.panner.get_scale() > 1, timeout=5000)
     widget = shown.canvas.get_widget()
     shown.activateWindow()
     QTest.mouseClick(widget, QtCore.Qt.MouseButton.LeftButton, pos=widget.rect().center())
@@ -1123,7 +1162,8 @@ def test_the_mouse_is_on_the_pixel_seen_there(qtbot: Any, tmp_path: Path, monkey
     shown = _viewer(qtbot, [path])
     shown.resize(640, 860)
     shown.limit_buttons["minmax"].click()
-    qtbot.waitUntil(lambda: shown.canvas.get_scale() > 6 and shown.panner.get_scale() > 1, timeout=5000)  # fitted
+    panner = shown.panels.panner
+    qtbot.waitUntil(lambda: shown.canvas.get_scale() > 6 and panner.get_scale() > 1, timeout=5000)  # fitted
     view, widget = shown.canvas, shown.canvas.get_widget()
     there = pytest.approx((41, 17), abs=2 / view.get_scale())  # ginga draws a pixel up to 2 of the screen off
     place = _seen_at(view)
@@ -1138,9 +1178,9 @@ def test_the_mouse_is_on_the_pixel_seen_there(qtbot: Any, tmp_path: Path, monkey
     assert tuple(float(number) for number in QtWidgets.QApplication.clipboard().text().split()) == there
     _turn(view, 120, place=place)  # zooms at the mouse: the pixel stays there
     assert not shown.auto_fit and (_seen_at(view) - place).manhattanLength() < 4
-    small = _seen_at(shown.panner)
-    _send(shown.panner.get_widget(), types.MouseButtonPress, small, left)
-    assert view.get_pan()[:2] == pytest.approx((41, 17), abs=2 / shown.panner.get_scale())
+    small = _seen_at(shown.panels.panner)
+    _send(shown.panels.panner.get_widget(), types.MouseButtonPress, small, left)
+    assert view.get_pan()[:2] == pytest.approx((41, 17), abs=2 / shown.panels.panner.get_scale())
     picker = MarkPicker("Test", shown)
     picker.start(shown)
     qtbot.wait(100)  # the bar over the image has moved it
@@ -1308,10 +1348,10 @@ def test_every_value_can_be_read_at_the_normal_size(wide_font: None, normal: tup
     assert sub.size() == size
     shown.ui.last.click()
     _fill_lines(shown, qtbot)
-    shown._motion(None, None, 3.0, 4.0)
+    shown.point_at(3.0, 4.0)
     assert shown.ui.frameValue.text() == "12/12" and shown.ui.wcsValue.text() == "α 00:40:00.03  δ +20:00:00.0"
     assert _cut_values(shown) == []
-    shown._motion(None, None, 4095.5, 4095.5)  # as in a large image
+    shown.point_at(4095.5, 4095.5)  # as in a large image
     assert _cut_values(shown) == []
     top, panner = shown.ui.info.geometry(), shown.ui.pannerHost.geometry()
     assert top.bottom() == panner.bottom()  # the lines fit beside the panner, so they take no height from the image
@@ -1324,7 +1364,7 @@ def test_every_value_can_be_read_at_the_normal_size(wide_font: None, normal: tup
         assert value.width() - 10 < value.fontMetrics().horizontalAdvance(text) <= value.width()
     assert len(_cut_values(shown)) == 2 and shown.minimumSizeHint().width() == least <= shown.width()
     both = window.compare(*paths[:2])
-    both._motion(None, None, 3.0, 4.0)
+    both.point_at(3.0, 4.0)
     assert both.ui.fileValue.text() == f"{paths[0].name} | {paths[1].name}" and _cut_values(both) == []
 
 
@@ -1397,7 +1437,7 @@ def test_every_text_can_be_read_in_every_step(wide_font: None, window: MainWindo
         shown.resize(shown.room.size_for(step, side))
         assert shown.room.parts != step or shown.canvas.get_widget().parentWidget().height() == side
         for place in ((3.0, 4.0), (4095.5, 4095.5)):
-            shown._motion(None, None, *place)
+            shown.point_at(*place)
             assert not shown.ui.infoHost.isVisible() or _cut_values(shown) == []
         cut, places = _go_through_groups(shown)
         assert len(cut) > 2 and not any(cut.values()) and len(places) == 1  # the image does not move
@@ -1412,7 +1452,7 @@ def test_two_columns_of_values_stay_in_their_places(wide_font: None, window: Mai
     assert _parts(shown) == ["lines", "buttons"]
     places = set()
     for position in ((0.0, 0.0), (4095.5, 4095.5), (12.0, 7.0)):
-        shown._motion(None, None, *position)
+        shown.point_at(*position)
         QtWidgets.QApplication.processEvents()
         places.add((shown.ui.imageValue.pos().toTuple(), shown.ui.valueValue.pos().toTuple()))
     assert len(places) == 1
@@ -1426,7 +1466,7 @@ def test_what_was_left_out_is_up_to_date_when_it_comes_back(qtbot: Any, frames: 
     if opened == "large":
         shown.resize(always_large.size())
         shown.show()
-        qtbot.waitUntil(lambda: shown.panner.get_scale() > 1, timeout=5000)
+        qtbot.waitUntil(lambda: shown.panels.panner.get_scale() > 1, timeout=5000)
     shown.resize(300, 300)
     shown.show()
     assert _parts(shown) == []
@@ -1436,7 +1476,7 @@ def test_what_was_left_out_is_up_to_date_when_it_comes_back(qtbot: Any, frames: 
         one.rotate(90)
         one.ui.flipX.click()
         one.show_group(3)
-        one._motion(one.canvas, None, 5.0, 6.0)
+        one.point_at(5.0, 6.0, one.canvas)
     qtbot.wait(100)  # it is drawn small, too
     shown.resize(always_large.size())
     assert _parts(shown) == EVERYTHING and shown.ui.buttons.currentWidget() is shown.ui.colorPage
@@ -1459,9 +1499,9 @@ def test_the_keys_work_in_a_small_viewer(qtbot: Any, frames: list[Path]) -> None
         assert shown.index == index
     for key, what in ((keys.Key_Space, "play"), (keys.Key_B, "blink")):
         qtbot.keyClick(focus, key)
-        assert shown.running == what
+        assert shown.player.running == what
         qtbot.keyClick(focus, key)
-        assert shown.running == ""
+        assert shown.player.running == ""
     qtbot.wait(100)  # the first fit is over
     scale = shown.canvas.get_scale()
     qtbot.keyClick(focus, "+")

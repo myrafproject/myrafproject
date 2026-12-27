@@ -35,7 +35,7 @@ from myrafgui import style
 from myrafgui.picking import MarkPicker, PickButton, Point, sky_columns
 from myrafgui.results import TableModel, export_table
 from myrafgui.ui.ui_positions import Ui_Positions
-from myrafgui.viewer import sky_position
+from myrafgui.frames import sky_position
 from myraflib.fits import Fits
 from myraflib.positions import celestial_wcs, table_positions, to_pixels
 from myraflib.tables import read_table

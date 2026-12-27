@@ -16,7 +16,9 @@ import myrafcli
 import myraflib
 from myrafcli import _common
 from myraflib import Fits, FitsArray, _operation, _timing
-from myraflib._operation import makes_image, makes_images
+from myraflib._batch import Batch
+from myraflib._image import StoredImage
+from myraflib._operation import Operators, makes_image, makes_images
 from myraflib.protocol import METHODS, ImageOps
 from myraflib.utils import Fixer
 
@@ -87,6 +89,37 @@ def methods(command: str) -> dict[str, Any]:
 
 PARSERS = _subparsers(myrafcli.build_parser())
 COMMANDS = [name for name, covers in _common.COMMANDS.items() if covers]
+
+
+# ----- what both classes can do ------------------------------------------------------------------------
+
+
+OPERATORS = {f"__{side}{name}__" for name in ("add", "sub", "mul", "truediv") for side in ("", "r")} | {"__pow__"}
+ONE_IMAGE = {"path": "files", "hdu": "labels", "label": "labels", "from_path": "from_paths",
+             "from_image": "from_images", "from_data_header": "__init__", "sample": "__init__"}
+"""What only ``Fits`` has, and what a ``FitsArray`` has for it."""
+
+
+def public(kind: type) -> set[str]:
+    """Return the names a class has for others, those of the classes it is built on too."""
+    return {name for name in dir(kind) if not name.startswith("_")}
+
+
+def test_many_images_can_do_what_one_can() -> None:
+    assert public(Fits) - public(FitsArray) == set(ONE_IMAGE)
+    assert all(hasattr(FitsArray, name) for name in ONE_IMAGE.values())
+    for kind in (Fits, FitsArray):
+        assert {name for name in dir(kind) if name in OPERATORS} == OPERATORS
+        for name in OPERATORS:
+            assert inspect.signature(getattr(kind, name)) == inspect.signature(getattr(Operators, name))
+
+
+@pytest.mark.parametrize("kind, base", [(Fits, StoredImage), (Fits, Operators), (FitsArray, Batch),
+                                        (FitsArray, Operators)])
+def test_what_others_may_use_stands_in_the_class_itself(kind: type, base: type) -> None:
+    """Whoever wants to know what images can do reads one class; those it is built on are only how."""
+    assert issubclass(kind, base) and not public(base)
+    assert public(kind) == {name for name in vars(kind) if not name.startswith("_")}
 
 
 # ----- the defaults ------------------------------------------------------------------------------------

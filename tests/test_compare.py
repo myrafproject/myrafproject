@@ -89,11 +89,11 @@ def test_the_views_move_together(qtbot: Any, pair: list[Path]) -> None:
 
 def test_the_values_follow_the_images(qtbot: Any, pair: list[Path]) -> None:
     shown = _compare(qtbot, pair)
-    shown._motion(shown.second, None, 5.0, 0.0)
+    shown.point_at(5.0, 0.0, shown.second)
     assert shown.ui.valueValue.text() == "A 5  B 11  A − B -6"
     shown.ui.swap.click()  # the mouse has not moved over the images
     assert shown.ui.valueValue.text() == "A 11  B 5  A − B 6"
-    assert shown.magnifier.get_pan() == (5.0, 0.0)
+    assert shown.panels.magnifier.get_pan() == (5.0, 0.0)
     _write(pair[0], np.full((20, 30), 7, dtype=np.uint16))  # it is B now
     shown.reload([pair[0]])
     assert shown.ui.valueValue.text() == "A 11  B 7  A − B 4"
@@ -109,7 +109,7 @@ def test_sky_positions_belong_to_the_image_the_mouse_is_on(qtbot: Any, tmp_path:
 
     def told(view: Any) -> tuple[str, str]:
         """The WCS line and what Copy position copies, with the mouse on the pixel (5, 1) of ``view``."""
-        shown._motion(view, None, 5.0, 1.0)
+        shown.point_at(5.0, 1.0, view)
         shown.copy_position()
         return shown.ui.wcsValue.text(), QtWidgets.QApplication.clipboard().text()
 
@@ -168,13 +168,13 @@ def test_the_cursor_shows_on_the_other_images(qtbot: Any, pair: list[Path]) -> N
     shown = _compare(qtbot, pair)
     told: list[tuple[str, str]] = []
     shown.cursor_moved.connect(lambda position, value: told.append((position, value)))
-    shown._motion(shown.second, None, 5.0, 1.0)
+    shown.point_at(5.0, 1.0, shown.second)
     assert shown.ui.valueValue.text() == "A 35  B 71  A − B -36"  # uint16: the difference does not wrap
     assert told == [("x 5.0  y 1.0 (0-based)", "A 35  B 71  A − B -36")]
     assert list(shown._crosses) == [0]  # on A only: A − B is not shown
     assert shown._crosses[0] in shown.canvas.get_canvas().get_objects()
     shown.ui.difference.click()
-    shown._motion(shown.canvas, None, 6.0, 1.0)
+    shown.point_at(6.0, 1.0, shown.canvas)
     assert list(shown._crosses) == [1, 2]
     crosses = dict(shown._crosses)
     shown.canvas.make_callback("leave")
@@ -287,7 +287,7 @@ def test_images_of_different_sizes(qtbot: Any, pair: list[Path], tmp_path: Path)
     window = shown.second.get_widget().width() * shown.second.get_widget().devicePixelRatioF()
     qtbot.waitUntil(lambda: shown.canvas.get_scale() == pytest.approx(window / 90, rel=0.02), timeout=5000)
     assert shown.info(50, 40)["value"] == "B 1" and shown.info(5, 0)["value"] == "A 5  B 1  A − B 4"
-    shown._motion(shown.second, None, 50.0, 40.0)
+    shown.point_at(50.0, 40.0, shown.second)
     assert list(shown._crosses) == [0]
 
 
@@ -334,7 +334,7 @@ def test_an_image_that_cannot_be_read(qtbot: Any, pair: list[Path], tmp_path: Pa
     assert shown.ui.fileValue.toolTip() == f"{pair[0]}\n{why}"
     assert not shown.ui.difference.isEnabled() and shown.info(5, 0)["value"] == "A 5"
     shown.set_limits("minmax")
-    shown._motion(shown.canvas, None, 5.0, 0.0)
+    shown.point_at(5.0, 0.0, shown.canvas)
     assert shown._crosses == {}  # nothing to show it on
     shown.ui.swap.click()
     assert _captions(shown) == ["A · gone.fits (cannot be read)", "B · a.fits"] and shown.info(5, 0)["value"] == "B 5"
@@ -396,7 +396,7 @@ def test_compare_from_the_file_tree(qtbot: Any, pair: list[Path], tmp_path: Path
     assert isinstance(shown, CompareViewer) and sub.windowTitle() == "Compare · a.fits | b.fits"
     shown.swap()
     assert sub.windowTitle() == "Compare · b.fits | a.fits"
-    shown._motion(shown.canvas, None, 5.0, 0.0)
+    shown.point_at(5.0, 0.0, shown.canvas)
     assert "B 5" in window.status.cursor.text()
     group.child(2).setSelected(True)
     assert not action.isEnabled()  # three

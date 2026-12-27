@@ -34,10 +34,13 @@ Decisions already agreed (2026-12-09):
 ```
 src/myraflib/
   __init__.py        Fits, FitsArray, __version__ (from importlib.metadata)
-  fits.py            Fits: the single user-facing class; thin methods only
-  fitsarray.py       FitsArray: same methods applied to each image, plus batch operations
+  fits.py            Fits: the single user-facing class; every public method, thin ones only
+  fitsarray.py       FitsArray: same methods applied to each image, plus batch operations; every public method
+  _image.py          what Fits is built on: one image and its file, read when first needed, changed in place or written as a copy (issue #136)
+  _batch.py          what FitsArray is built on: the list, and one method for every image, in this process or in several (issue #136)
+  _output.py         where the images that a batch makes go: their file names, a folder, temporary files, or several images of one file in place (issue #136)
   protocol.py        ImageOps Protocol: shared method list, checked by mypy
-  _operation.py      marks for the methods that make images: what save_to does, and its text in the docstrings
+  _operation.py      marks for the methods that make images: what save_to does, and its text in the docstrings; the operators + - * / ** of both classes
   errors.py          exceptions (from error.py)
   _storage.py        lazy loading path -> CCDData, unit from BUNIT else ADU, WCS keywords put back into the header, save() and dtype choice
   _extensions.py     files with several images: finding them, changing some in place, writing copies as given (issue #177)
@@ -353,7 +356,12 @@ src/myrafgui/
   palette.py        the Ctrl+K command palette, over the menu bar's actions
   statusbar.py      running job, segmented progress bar, Cancel, cursor position and value
   titles.py         the title bars of the windows in the MDI area, which can be read in every theme
-  viewer.py         image window (ginga): Single and Play modes, Blink, view controls, the picking mode
+  viewer.py         image window (ginga): the frame shown, its view, its colours and limits, the info lines
+  frames.py         the frames of a viewer: reading them, ahead too, and keeping the last ones (issue #136)
+  playing.py        Play and Blink (issue #136)
+  mouse.py          the mouse on the images: the wheel, the touchpad, the right button (issue #136)
+  panels.py         the panner and the magnifier (issue #136)
+  hosting.py        the picking mode of a viewer: the bar, the picker's buttons, the left mouse button (issue #136)
   canvas.py         the image areas of a viewer: ginga's, drawn in the pixels of the screen; the colour bar; the scale histeq
   room.py           what a viewer shows at its size: the image first, then the buttons, the lines at the top, the panner and the magnifier
   keywords.py       choosing header keywords and their order: Group by and Hselect
@@ -740,12 +748,14 @@ Decide these before writing code. Each one names the place in this plan it affec
 91. ~~**Whether Hedit asks when the forms do not**~~ Decided in v0.0.150 ([#135](https://github.com/mshemuni/myrafproject/issues/135)): it follows `gui.confirm_in_place`, one rule for the whole window. It asks once, also offers "Don't ask again", and asks nothing when that was chosen in a form or in Settings. Deleted values cannot be brought back; the setting is the user's own choice.
 92. ~~**Classes for options that belong together**~~ Decided in v0.0.152 ([#130](https://github.com/mshemuni/myrafproject/issues/130)): there are none, for resampling, combining, cosmic cleaning or photometry. The public methods must have their own keyword arguments and defaults, so that help and editors show them; without the private twins only the history would use such classes, and they would be one more place to change. A test compares the defaults instead.
 93. ~~**What of the library other programs may use**~~ Decided in v0.0.154 ([#138](https://github.com/mshemuni/myrafproject/issues/138)): what is in a module without an underscore, and all of it that the window or the command line uses is in the docs. The window and the command line use nothing else, so they show what another program can do; a test refuses the rest. The code stays in the modules with an underscore, which may change freely: `positions` and `files` only list what others may use of them, and nothing in the library imports these two. The choices are the other way round: `choices` holds them and the library reads them from there, because it must not import anything heavy.
+94. ~~**How the very large classes are split**~~ Decided in v0.0.155 ([#136](https://github.com/mshemuni/myrafproject/issues/136)): `Fits` and `FitsArray` must be able to do the same as before, and the same as each other. So every public method stays in them, with its arguments and its text; whoever wants to know what they can do reads one file. What moves out is how they work: `Fits` is built on `StoredImage` (`_image.py`: one image and its file) and `FitsArray` on `Batch` (`_batch.py`: the list, and one method for every image). Both have their operators from `Operators` (`_operation.py`), which stood in each of them. These three have no public names, and a test sees to that. The names of the files that a batch writes and the places they go to are in `_output.py`. The viewer gives four jobs away, each to a class of its own that knows the viewer, as `Room` does: `Player`, `Mouse`, `Panels` and `PickerHost`. The colours and limits stay in the viewer, because Compare changes how the limits are found.
 
 ## Version
-The document is at **v0.0.154**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
+The document is at **v0.0.155**. This is the version of this design document, not of the package. Update the plan design first and write the code later. Raise the document version whenever the design changes, and add a row at the top of the table (newest first).
 
 | Version | Date | Changes |
 |---|---|---|
+| v0.0.155 | 2026-12-27 | The three very large classes are split (issue #136). `Fits` and `FitsArray` can do what they could: every public method stays in them, and only how they work moves to `_image`, `_batch` and `_output`. The viewer has classes of their own for playing, the mouse, the panels and picking. |
 | v0.0.154 | 2026-12-27 | The window and the command line use only public modules of the library (issue #138): `choices`, `positions`, `files` and `tables`, all in the docs; how many processes a batch uses is asked of `config`. The command line has no copies of the choices any more. A test refuses private modules there, and private names of another module in the library. |
 | v0.0.153 | 2026-12-27 | `Fixer` only repairs values again (issue #137). What it had for tables is in `tables.py`, without an underscore because the command line and the window use it; what it had for settings is in `config.py`, and `boundary_index` is in `_interp.py`. |
 | v0.0.152 | 2026-12-27 | The parameters of an operation are written once in `Fits` (issue #130): a mark, `makes_image`, does what the private twin of each method was for, and also writes what `save_to` does into the docstrings (issue #131). A test compares the defaults of the library, its helpers and the command line. Question 92 decided: no classes for options. |

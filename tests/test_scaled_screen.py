@@ -68,7 +68,7 @@ def on_two_screens_the_view_shows_the_same(qtbot: Any, tmp_path: Path) -> None:
 
     def move(screen: Any, ratio: float) -> None:
         shown.move(screen.geometry().topLeft() + QtCore.QPoint(20, 20))
-        views = (*shown.canvases[:2], shown.panner, shown.magnifier, shown.colorbar)
+        views = (*shown.canvases[:2], shown.panels.panner, shown.panels.magnifier, shown.colorbar)
         qtbot.waitUntil(lambda: all(view.get_widget().devicePixelRatioF() == ratio for view in views), timeout=5000)
         assert [view.get_window_size() for view in views] == [
             tuple(math.ceil(side * ratio) for side in view.get_widget().size().toTuple()) for view in views]
@@ -78,9 +78,9 @@ def on_two_screens_the_view_shows_the_same(qtbot: Any, tmp_path: Path) -> None:
         return bool(view.get_scale() == pytest.approx(view.get_window_size()[0] / 80, rel=0.01))
 
     move(one, 1)
-    qtbot.waitUntil(lambda: fitted(shown.canvas) and fitted(shown.panner), timeout=5000)
+    qtbot.waitUntil(lambda: fitted(shown.canvas) and fitted(shown.panels.panner), timeout=5000)
     move(two, 1.5)
-    qtbot.waitUntil(lambda: fitted(shown.canvas) and fitted(shown.panner), timeout=5000)
+    qtbot.waitUntil(lambda: fitted(shown.canvas) and fitted(shown.panels.panner), timeout=5000)
     assert shown.auto_fit
     shown.ui.zoomIn.click()
     shown.canvas.set_pan(30, 20)
@@ -89,4 +89,4 @@ def on_two_screens_the_view_shows_the_same(qtbot: Any, tmp_path: Path) -> None:
         move(screen, ratio)
         assert shown.canvas.get_scale() == shown.second.get_scale() == pytest.approx(scale * ratio / 1.5)
         assert np.array(shown.canvas.get_pan_rect()) == pytest.approx(part, abs=0.2) and not shown.auto_fit
-        qtbot.waitUntil(lambda: fitted(shown.panner), timeout=5000)
+        qtbot.waitUntil(lambda: fitted(shown.panels.panner), timeout=5000)

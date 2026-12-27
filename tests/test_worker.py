@@ -18,10 +18,11 @@ import pytest
 from astropy.io import fits
 
 from myraflib import _worker, temp
+from myraflib._output import Output
 from myraflib.config import config
 from myraflib.errors import Cancelled, OverwriteError
 from myraflib.fits import Fits
-from myraflib.fitsarray import FitsArray, _Output
+from myraflib.fitsarray import FitsArray
 
 
 @pytest.fixture
@@ -349,7 +350,7 @@ def test_cancelled_sessions_follow_auto_clean(temp_folder: Path, monkeypatch: py
     assert session.path.exists()  # kept at exit, for FitsArray.restore
     config.set("temp.auto_clean", True)
     fresh = temp.Session()
-    _Output(["a.fits"], session=fresh, batch=1).cancelled()
+    Output(["a.fits"], session=fresh, batch=1).cancelled()
     fresh.close()
     assert not fresh.path.exists()  # auto_clean on: removed as usual
 
@@ -375,13 +376,13 @@ def test_header_reads_use_workers(files: list[Path], monkeypatch: pytest.MonkeyP
 
 def test_in_process_methods_say_so(files: list[Path], caplog: pytest.LogCaptureFixture) -> None:
     images = FitsArray.from_paths(files, workers=2)
-    with caplog.at_level(logging.INFO, logger="myraflib.fitsarray"):
+    with caplog.at_level(logging.INFO, logger="myraflib._batch"):
         images.data()
         images.hedit("OBSERVER", "Ada")
     assert "data runs in this process, without workers" in caplog.text
     assert "hedit runs in this process, without workers" in caplog.text
     caplog.clear()
-    with caplog.at_level(logging.INFO, logger="myraflib.fitsarray"):
+    with caplog.at_level(logging.INFO, logger="myraflib._batch"):
         FitsArray.from_paths(files, workers=1).data()
     assert "without workers" not in caplog.text
 

@@ -1,39 +1,36 @@
 """``FitsArray``: many images, with the same methods as ``Fits`` applied to each.
 
-Every method goes through one helper, ``FitsArray._each``, which calls the ``Fits``
-method of that name on every image, in this process or in several, and handles the
-progress and the cancel event. The results are gathered by kind: images make a
-``FitsArray``, tables are stacked into one with ``image`` first, and anything else is a
-list with one item per image.
+The results are gathered by kind: images make a ``FitsArray``, tables are stacked into one
+with ``image`` first, and anything else is a list with one item per image. How a method is
+applied to every image, in this process or in several, is in :class:`~myraflib._batch.Batch`,
+and where the results go in ``_output``.
 """
 
 from __future__ import annotations
 
 import glob
 import logging
-from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import ExitStack, nullcontext
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
-from typing import Any, Literal, NamedTuple, Self, overload
+from typing import Any, Literal, overload
 
 import numpy as np
 import numpy.typing as npt
-from astropy.table import MaskedColumn, QTable, vstack
+from astropy.table import QTable
 
 from myraflib import (
     _astrometry, _calibration, _convert, _extensions, _geometry, _header, _imcombine, _photometry, _plotting, _readers,
     _storage, _timing, _worker, _writing, temp,
 )
-from myraflib._operation import makes_images
+from myraflib._batch import Batch, stack
+from myraflib._operation import Operators, makes_images
+from myraflib._output import Name, Output, file_stem, picture_names, single_names
 from myraflib.choices import (
-    COMBINE_PRESETS, FILE_KINDS, FITS_KINDS, MINREPLACE, MOVIE_KINDS, PACKED_ENDINGS, STATISTICS, TIMING_KEYS,
+    COMBINE_PRESETS, FILE_KINDS, FITS_KINDS, MINREPLACE, MOVIE_KINDS, STATISTICS, TIMING_KEYS,
 )
-from myraflib.config import config
 from myraflib.errors import (
-    Advice, ArgumentError, Cancelled, FileFormatError, HeaderKeyError, OverCorrectionError, ShapeMismatchError,
-    UnitMismatchError,
+    Advice, ArgumentError, HeaderKeyError, OverCorrectionError, ShapeMismatchError, UnitMismatchError,
 )
 from myraflib.fits import Fits
 from myraflib.protocol import CancelEvent, Progress
@@ -41,65 +38,8 @@ from myraflib.utils import Checker
 
 logger = logging.getLogger(__name__)
 
-HEADER_ONLY = {"shift_time", "set_timing", "solve_field"}  # the operations that leave the pixels as they are
 
-
-def file_stem(path: Path) -> str:
-    """Return a file's name without its extensions (``a.fits.gz`` gives ``a``, ``m.mp4`` gives ``m``)."""
-    name = path.name
-    for suffix in PACKED_ENDINGS:
-        name = name.removesuffix(suffix)
-    return name.rsplit(".", 1)[0] if "." in name else name
-
-
-def _frame_name(stem: str, index: int) -> str:
-    return f"{stem}_{index:05d}.fits"
-
-
-def frame_names(path: str | Path, count: int) -> list[str]:
-    """Return the file names of the first ``count`` frames or planes of ``path``: ``<name>_00000.fits``, ..."""
-    return [_frame_name(file_stem(Path(path)), index) for index in range(count)]
-
-
-def picture_names(paths: Sequence[str | Path]) -> list[str]:
-    """Return the file names of the FITS images made from pictures: ``<name>.fits``."""
-    return [f"{file_stem(Path(path))}.fits" for path in paths]
-
-
-def single_names(images: FitsArray) -> list[str]:
-    """Return the file names of images that are written to a file each (``save_as="single"``)."""
-    return [name.alone for name in images._names]
-
-
-class _Name(NamedTuple):
-    """The name of the file an image is written to, and which image of the file ``source`` it is, if of one of several.
-
-    Images with the same ``source`` go into one file together (see ``_extensions``).
-    """
-
-    file: str
-    hdu: int | None = None
-    source: Path | None = None
-
-    def __str__(self) -> str:
-        return self.file if self.hdu is None else f"{self.file}[{self.hdu}]"
-
-    @property
-    def alone(self) -> str:
-        """The name of a file with this image only, as IRAF's mscsplit gives it: ``mosaic_2.fits``."""
-        stem = file_stem(Path(self.file))
-        return self.file if self.hdu is None else f"{stem}_{self.hdu}{self.file[len(stem):]}"
-
-
-def _file_name(image: Fits) -> _Name:
-    """Return the name an image is saved under: its file's name, or ``memory_N.fits``."""
-    if image.path is None:
-        return _Name(f"{image.label}.fits")
-    place = image._place()
-    return _Name(image.path.name) if place is None else _Name(image.path.name, place, image.path)
-
-
-class FitsArray:
+class FitsArray(Batch, Operators):
     """Many astronomical images, with the methods of :class:`Fits` for all of them at once.
 
     Make one with :meth:`from_pattern` or :meth:`from_paths`; from pictures, a video or a cube;
@@ -120,21 +60,7 @@ class FitsArray:
     ``names`` are the file names that :meth:`save` gives the images, when not their own.
     """
 
-    def __init__(self, images: Sequence[Fits], progress: bool | Progress = False,
-                 names: Sequence[str] | None = None, workers: int | None = None,
-                 cancel: CancelEvent | None = None) -> None:
-        self._images = list(images)
-        for image in self._images:
-            if not isinstance(image, Fits):
-                raise TypeError(f"a FitsArray holds Fits images, got {type(image).__name__}")
-        self._names = ([_file_name(image) for image in self._images] if names is None
-                       else [_Name(name) for name in names])
-        Checker.length("names", self._names, len(self._images))
-        self.progress = progress
-        self.workers = workers
-        self.cancel = cancel
-
-    def _new(self, images: Sequence[Fits], names: Sequence[_Name] | None = None) -> FitsArray:
+    def _new(self, images: Sequence[Fits], names: Sequence[Name] | None = None) -> FitsArray:
         """Return a ``FitsArray`` of ``images`` with this one's settings."""
         made = FitsArray(images, self.progress, None if names is None else [name.file for name in names], self.workers,
                          self.cancel)
@@ -300,57 +226,6 @@ class FitsArray:
                                 save_to, overwrite)
 
     @classmethod
-    def _from_planes(cls, planes: Iterator[tuple[npt.NDArray[Any], Any]], stem: str, count: int, estimate: int,
-                     operation: str, progress: bool | Progress, workers: int | None,
-                     cancel: CancelEvent | None, save_to: str | Path | None = None,
-                     overwrite: bool = False) -> FitsArray:
-        """Return a ``FitsArray`` of ``(pixels, header)`` items, about ``count`` of them (see :meth:`_read_images`)."""
-        names = [_frame_name(stem, index) for index in range(count)]
-        return cls._read_images((Fits.from_data_header(pixels, header) for pixels, header in planes), names, estimate,
-                                operation, progress, workers, cancel, save_to, overwrite, stem)
-
-    @classmethod
-    def _read_images(cls, read: Iterator[Fits], names: list[str], estimate: int, operation: str,
-                     progress: bool | Progress, workers: int | None, cancel: CancelEvent | None,
-                     save_to: str | Path | None, overwrite: bool, stem: str = "") -> FitsArray:
-        """Return a ``FitsArray`` of the images ``read`` gives, each written as it comes.
-
-        They go to the folder ``save_to``, where files with the same names are
-        refused before anything is read unless ``overwrite``; without it, to
-        temporary files when ``estimate`` (bytes) is over the memory budget,
-        else they stay in memory. Images after the last of ``names`` are
-        named after ``stem``.
-        """
-        output = None
-        if save_to is not None:
-            output = _Output.in_folder(save_to, names, overwrite)
-        elif not temp.fits_in_memory(estimate):
-            session = temp.session()
-            output = _Output(names, session=session, batch=session.start_batch(operation, names))
-        images = []
-        bar = _worker.open_progress(progress, operation, [len(names)])
-        try:
-            for index, image in enumerate(read):
-                _worker.check_cancel(cancel)
-                if index >= len(names):
-                    names.append(_frame_name(stem, index))
-                    if output is not None:
-                        output.names.append(_Name(names[-1]))
-                images.append(output.keep(index, image) if output is not None else image)
-                if bar is not None:
-                    bar.advance(0)
-        except (KeyboardInterrupt, Cancelled):
-            if output is not None:
-                output.cancelled()
-            raise
-        finally:
-            if bar is not None:
-                bar.close()
-        if not images:
-            raise FileFormatError(f"{stem}: no frames could be read")  # pictures raise their own errors
-        return cls(images, progress=progress, names=names[:len(images)], workers=workers, cancel=cancel)
-
-    @classmethod
     def from_pattern(cls, pattern: str | Path, hdu: int | str | None = None, progress: bool | Progress = False,
                      workers: int | None = None, cancel: CancelEvent | None = None) -> FitsArray:
         """Return the images in the files that match ``pattern``, sorted by path.
@@ -372,12 +247,6 @@ class FitsArray:
         return cls.from_paths(paths, hdu=hdu, progress=progress, workers=workers, cancel=cancel)
 
     # ----- the list -----------------------------------------------------
-
-    def __len__(self) -> int:
-        return len(self._images)
-
-    def __iter__(self) -> Iterator[Fits]:
-        return iter(self._images)
 
     @overload
     def __getitem__(self, key: int) -> Fits: ...
@@ -403,31 +272,8 @@ class FitsArray:
             positions = self._chosen(key)
         return self._subset(positions)
 
-    def _chosen(self, key: Sequence[int] | Sequence[str] | npt.NDArray[Any]) -> list[int]:
-        """Return the positions of the images that a list of positions or labels, or a mask, names."""
-        items: list[Any] = np.ma.filled(key, False).tolist() if getattr(key, "dtype", None) == np.bool_ else list(key)
-        flags = [isinstance(item, (bool, np.bool_)) for item in items]
-        if any(flags):  # before the positions: Python takes True for 1 and False for 0
-            if not all(flags):
-                raise TypeError("give a mask, or positions or labels, not both")
-            Checker.length("the mask", items, len(self))
-            return [position for position, wanted in enumerate(items) if wanted]
-        labels = self.labels()
-        positions = []
-        for item in items:
-            if isinstance(item, str):
-                if item not in labels:
-                    raise KeyError(f"no image labelled {item!r}")
-                positions.append(labels.index(item))
-            else:
-                positions.append(int(item))
-        return positions
-
     def __repr__(self) -> str:
         return f"FitsArray({len(self)} images)"
-
-    def _subset(self, positions: Sequence[int]) -> FitsArray:
-        return self._new([self._images[i] for i in positions], [self._names[i] for i in positions])
 
     def files(self) -> list[Path | None]:
         """Return the file of each image, as a list; ``None`` for one that is only in memory.
@@ -464,167 +310,13 @@ class FitsArray:
         """
         return self.merge(self._new([image]), save_to)
 
-    # ----- applying a method to every image -----------------------------
-
-    def _each(self, method: str, *args: Any, desc: str | None = None,
-              each: dict[str, Sequence[Any]] | None = None, output: _Output | _InPlace | None = None,
-              parallel: bool = False, **kwargs: Any) -> list[Any]:
-        """Return ``image.<method>(*args, **kwargs)`` for every image, in order.
-
-        - ``each``: keyword arguments with one value per image (e.g. the other
-          image when two ``FitsArray``s are combined one to one).
-        - ``output``: where image results are written as soon as they are made
-          (``save_to`` or temporary files), so they need not all be in memory.
-        - ``parallel``: spread the images over worker processes (see
-          ``_worker``) when there are at least two and :attr:`workers` allows.
-
-        In this process, an image read from its file for this call is dropped
-        from memory afterwards, so a batch over many files stays flat.
-        """
-        per_image = each or {}
-        for name, values in per_image.items():
-            Checker.length(name, values, len(self))
-        extras = [{name: values[index] for name, values in per_image.items()} for index in range(len(self))]
-        workers = min(config.worker_count(self.workers), len(self)) if parallel and len(self) > 1 else 1
-        if workers > 1:
-            return self._in_workers(method, args, kwargs, extras, output, workers, desc)
-        results = []
-        bar = _worker.open_progress(self.progress, desc or method, [len(self)])
-        try:
-            for index, image in enumerate(self._images):
-                _worker.check_cancel(self.cancel)
-                was_loaded = image._is_loaded()
-                result = getattr(image, method)(*args, **kwargs, **extras[index])
-                if not was_loaded:
-                    image._unload()
-                results.append(output.keep(index, result) if output is not None else result)
-                if bar is not None:
-                    bar.advance(0)
-        except (KeyboardInterrupt, Cancelled):
-            if output is not None:
-                output.cancelled()
-            raise
-        finally:
-            if bar is not None:
-                bar.close()
-        return results
-
-    def _in_workers(self, method: str, args: Sequence[Any], kwargs: dict[str, Any], extras: list[dict[str, Any]],
-                    output: _Output | _InPlace | None, workers: int, desc: str | None) -> list[Any]:
-        """Run ``method`` on every image in ``workers`` worker processes (see :meth:`_each`)."""
-        def answer(kind: str, index: int, payload: Any) -> Any:
-            if kind == "self":  # changed in place in the worker: take over its file state or pixels
-                image = self._images[index]
-                image._path, image._hdu, image._ccd = payload._path, payload._hdu, payload._ccd
-                return image
-            if kind == "path":
-                assert output is not None
-                return output.adopt(index, Path(payload))
-            if kind == "ccd":
-                return Fits(ccd=payload)  # labelled here, so memory_N labels never clash
-            return payload
-
-        targets = [output.target(index) if output is not None else None for index in range(len(self))]
-        try:
-            return _worker.run(method, self._images, args, kwargs, extras, targets, workers, answer,
-                               progress=self.progress, on_cancel=output.cancelled if output is not None else None,
-                               desc=desc, cancel=self.cancel)
-        except BaseException:  # the workers were stopped, perhaps while they wrote
-            files = [*self.files(), *(target[0] for target in targets if target is not None)]
-            for folder in {path.parent for path in files if path is not None}:
-                _writing.remove_leftovers(folder, again=True)
-            raise
-
-    def _in_process(self, method: str, reason: str) -> None:
-        """Log at INFO that ``method`` runs in this process although workers are allowed, and why."""
-        if len(self) > 1 and config.worker_count(self.workers) > 1:
-            logger.info("%s runs in this process, without workers: %s", method, reason)
-
-    def _images_of(self, operation: str, save_to: str | Path | None, *args: Any, **kwargs: Any) -> FitsArray:
-        """Run ``operation``, a method of ``Fits``, on every image: in place without ``save_to``, else as copies.
-
-        Without ``save_to`` every image changes in place (``Fits.<operation>``;
-        in workers too) and this ``FitsArray`` is returned; the same image
-        twice is refused, and so is a file that is write-protected. Several
-        images of one file change together (see :class:`_InPlace`). With
-        ``save_to`` the copies (``Fits._made``) are written there and
-        returned as a new ``FitsArray``.
-        """
-        if save_to is not None:
-            return self._copies_of(operation, save_to, *args, **kwargs)
-        Checker.unique("images changed in place", [image.path and image.label or id(image) for image in self._images])
-        files = [path for path in self.files() if path is not None]
-        Checker.writable(files)
-        if len(set(files)) == len(files):
-            self._each(operation, *args, parallel=True, **kwargs)
-        elif operation in HEADER_ONLY:
-            self._in_process(operation, "it writes to the header of several images of one file")
-            self._each(operation, *args, **kwargs)
-        else:
-            with _InPlace(self._images) as output:
-                results = self._each("_made", operation, *args, desc=operation, output=output, parallel=True, **kwargs)
-            for image, result in zip(self._images, results, strict=True):
-                if image.path is None:
-                    image._ccd = result._loaded()
-        return self
-
-    @staticmethod
-    def _identity(image: Fits) -> tuple[Path, int | str | None] | int:
-        """Return what two ``Fits`` of the same image share: the file and the HDU in it, or the object."""
-        return id(image) if image.path is None else (image.path.resolve(), image._hdu)
-
-    def _unchanged(self, other: Fits, save_to: str | Path | None) -> Fits:
-        """Return ``other`` for a batch to use, or a copy taken now when it is one of the images changed in place."""
-        if save_to is not None or self._identity(other) not in map(self._identity, self._images):
-            return other
-        snapshot = Fits(ccd=other.ccd())
-        snapshot._label = other.label  # the history names the image, not the copy
-        return snapshot
-
-    def _copies_of(self, operation: str, save_to: str | Path | None, *args: Any, **kwargs: Any) -> FitsArray:
-        """Return the new images ``operation`` makes from each image, keeping each one's output name.
-
-        With ``save_to`` each result is written there under its output name; if a
-        file with one of these names is there already, nothing is done. Otherwise
-        results stay in memory if they fit the memory budget, and spill to
-        temporary files if they do not.
-        """
-        output = None
-        if save_to is not None:
-            output = _Output.in_folder(save_to, self._names)
-        elif self._images and not temp.fits_in_memory(self._batch_bytes()):
-            session = temp.session()
-            output = _Output(self._names, session=session,
-                             batch=session.start_batch(operation, self.labels()))
-        with output or nullcontext():
-            made = self._each("_made", operation, *args, desc=operation, output=output, parallel=True, **kwargs)
-            return self._new(made, self._names)
-
-    def _batch_bytes(self) -> int:
-        """Return :meth:`estimate_bytes`, plus the images that exist only in memory when workers will copy them."""
-        estimate = self.estimate_bytes()
-        if len(self) > 1 and config.worker_count(self.workers) > 1:
-            estimate += sum(image._pixel_count() * image._bytes_per_pixel() for image in self._images
-                            if image.path is None)
-        return estimate
-
     def estimate_bytes(self) -> int:
         """Return about how much memory a new image made from each of these takes, in bytes.
 
         It is what decides whether the results of an operator stay in memory or go to temporary
         files (see :func:`myraflib.temp.budget_bytes`). No pixels are read for it.
         """
-        return sum(image._pixel_count() * max(image._bytes_per_pixel(), 4) for image in self._images)
-
-    def _table_of(self, method: str, *args: Any, parallel: bool = True, **kwargs: Any) -> QTable:
-        """Return the tables ``method`` gives for each image, stacked, with ``image`` first."""
-        tables = []
-        for image, table in zip(self._images, self._each(method, *args, parallel=parallel, **kwargs), strict=True):
-            if "image" not in table.colnames:
-                labels = np.array([image.label] * len(table), dtype=str)  # text also when there are no rows
-                table.add_column(labels, name="image", index=0)
-            tables.append(table)
-        return _stack(tables)
+        return self._result_bytes()
 
     # ----- reading ------------------------------------------------------
 
@@ -750,7 +442,7 @@ class FitsArray:
         """
         if save_as is not None:
             return self._convert(path, save_as, overwrite, dtype, limits, fps)
-        output = _Output.in_folder(path, self._names, overwrite)
+        output = Output.in_folder(path, self._names, overwrite)
         saved = []
         for index, (image, name) in enumerate(zip(self._images, self._names, strict=True)):
             if name.hdu is None:
@@ -776,7 +468,7 @@ class FitsArray:
                 raise ValueError(f"limits={limits!r}: the first is black and must be below the second, which is white")
         Checker.positive(fps, "fps")
         names = single_names(self)
-        output = _Output.in_folder(path, names, overwrite) if kind == "single" else None
+        output = Output.in_folder(path, names, overwrite) if kind == "single" else None
         bar = _worker.open_progress(self.progress, "save", [len(self._images) * _convert.PASSES.get(kind, 1)])
 
         def step() -> None:
@@ -838,42 +530,12 @@ class FitsArray:
             other = self._unchanged(other, save_to)
         return self._images_of("imarith", save_to, other, operator, reverse)
 
-    # numpy leaves ``array * images`` to this class, instead of making an array of images.
-    __array_ufunc__ = None
-
     def _operator(self, other: Any, operator: str, reverse: bool = False) -> FitsArray:
         """Return ``image <operator> other`` for every image as new images (operators never work in place)."""
         if isinstance(other, FitsArray):
             return self._copies_of("imarith", None, operator=operator, reverse=reverse,
                                    each={"other": other._images})
         return self._copies_of("imarith", None, other, operator, reverse)
-
-    def __add__(self, other: Any) -> FitsArray:
-        return self._operator(other, "+")
-
-    def __radd__(self, other: Any) -> FitsArray:
-        return self._operator(other, "+", reverse=True)
-
-    def __sub__(self, other: Any) -> FitsArray:
-        return self._operator(other, "-")
-
-    def __rsub__(self, other: Any) -> FitsArray:
-        return self._operator(other, "-", reverse=True)
-
-    def __mul__(self, other: Any) -> FitsArray:
-        return self._operator(other, "*")
-
-    def __rmul__(self, other: Any) -> FitsArray:
-        return self._operator(other, "*", reverse=True)
-
-    def __truediv__(self, other: Any) -> FitsArray:
-        return self._operator(other, "/")
-
-    def __rtruediv__(self, other: Any) -> FitsArray:
-        return self._operator(other, "/", reverse=True)
-
-    def __pow__(self, other: Any) -> FitsArray:
-        return self._operator(other, "**")
 
     # ----- geometry -----------------------------------------------------
 
@@ -1195,7 +857,7 @@ class FitsArray:
             tables = self._each("photometry", xs, ys, calgorithm=calgorithm or "none", parallel=True, **options)
             for order, table in enumerate(tables, start=1):
                 table["order"] = order
-            return _stack(tables)
+            return stack(tables)
         return self._tracked(xs, ys, reference, calgorithm or "centroid", options)
 
     def _tracked(self, xs: Any, ys: Any, reference: int | Fits, calgorithm: str,
@@ -1231,7 +893,7 @@ class FitsArray:
                 tables.append(table)
         if not tables:
             raise ValueError("no frame could be measured: every star was off the image or not centred")
-        stacked = _stack(tables)
+        stacked = stack(tables)
         stacked.meta["tracking"] = tracking
         return stacked
 
@@ -1330,186 +992,3 @@ def replace_files(folder: str | Path, write: Callable[[Path], FitsArray], images
         for path in dict.fromkeys(path for path in made.files() if path is not None):
             _writing.move(path, target / path.name)
     return made._new([Fits(path=target / image.path.name, hdu=image._hdu) for image in made if image.path is not None])
-
-
-class _Parts:
-    """The new images of files with several of them, until a file has all of its own: then it is written, once."""
-
-    def __init__(self, wanted: Sequence[tuple[Path, int | None]]) -> None:
-        self.wanted = Counter(path for path, _ in wanted)
-        self.there: dict[Path, dict[int | None, Callable[[], Any]]] = {path: {} for path in self.wanted}
-
-    def add(self, path: Path, hdu: int | None, read: Callable[[], Any]) -> dict[int | None, Callable[[], Any]] | None:
-        """Take the image ``hdu`` of the file ``path``; return all of the file's when this was the last one."""
-        self.there[path][hdu] = read
-        return self.there.pop(path) if len(self.there[path]) == self.wanted[path] else None
-
-
-class _Batch:
-    """Where the results of a batch go; those of one file wait for each other in a hidden folder beside it."""
-
-    def __init__(self) -> None:
-        self._open = ExitStack()
-        self._folders: dict[Path, Path] = {}
-
-    def __enter__(self) -> Self:
-        return self
-
-    def __exit__(self, *error: object) -> None:
-        self._open.close()
-        self._folders.clear()
-
-    def waiting(self, folder: Path, index: int) -> Path:
-        """Return where image ``index`` waits in ``folder``."""
-        if folder not in self._folders:
-            self._folders[folder] = self._open.enter_context(_writing.hidden_folder(folder))
-        return self._folders[folder] / f"{index}.fits"
-
-
-class _InPlace(_Batch):
-    """A batch that changes several images of one file in place: it is written once, when all of them are ready.
-
-    Workers that wrote to one file at the same time would each undo what the others did.
-    """
-
-    def __init__(self, images: Sequence[Fits]) -> None:
-        super().__init__()
-        self.images = images
-        self.parts = _Parts([(image.path, image._number()) for image in images if image.path is not None])
-
-    def target(self, index: int) -> tuple[Path, bool] | None:
-        """Return where the result for image ``index`` waits; ``None`` for one that is only in memory."""
-        path = self.images[index].path
-        return None if path is None else (self.waiting(path.parent, index), True)
-
-    def keep(self, index: int, image: Fits) -> Fits:
-        """Take a result made in this process."""
-        if (target := self.target(index)) is None:
-            return image
-        image.save(target[0])
-        return self.adopt(index, target[0])
-
-    def adopt(self, index: int, path: Path) -> Fits:
-        """Take a result that waits in ``path``; when it is the last one of its file, change the file."""
-        changed = self.images[index]
-        assert changed.path is not None
-        if (ready := self.parts.add(changed.path, changed._number(), partial(_storage.load, path))) is not None:
-            _extensions.rewrite(changed.path, ready)
-        changed._ccd = None  # read again when next needed
-        return changed
-
-    def cancelled(self) -> None:
-        """Files with all of their images ready were changed; the others are as they were."""
-
-
-class _Output(_Batch):
-    """Where a batch's image results are written: ``save_to`` (a folder) or a temporary-session batch."""
-
-    def __init__(self, names: Sequence[str | _Name], directory: Path | None = None, session: temp.Session | None = None,
-                 batch: int = 0, overwrite: bool = False) -> None:
-        super().__init__()
-        self.names = [name if isinstance(name, _Name) else _Name(name) for name in names]
-        self.session, self.batch, self.overwrite = session, batch, overwrite
-        # Absolute: workers keep the folder they were started in, and this process may have changed its own since.
-        self.directory = directory.absolute() if directory is not None else None
-        self.parts = _Parts([(Path(name.file), name.hdu) for name in self.names if name.hdu is not None])
-        self.places: dict[str, dict[int, int | None]] = {}  # of the images in the new files
-        for name in self.names:
-            if name.hdu is not None and self.directory is not None and name.file not in self.places:
-                numbers = [other.hdu for other in self.names if other.file == name.file and other.hdu is not None]
-                itself = (self.directory / name.file).resolve() == name.source  # nothing moves there
-                self.places[name.file] = {hdu: hdu for hdu in numbers} if itself else _extensions.places(numbers)
-
-    @classmethod
-    def in_folder(cls, folder: str | Path, names: Sequence[str | _Name], overwrite: bool = False) -> _Output:
-        """Return one that writes files called ``names`` to ``folder``, which is made if needed.
-
-        A name that is there twice is refused, and so is a file that exists, unless ``overwrite``: all
-        of them now, before anything is written. Images of one file have its name together.
-        """
-        output = cls(names, directory=Path(folder), overwrite=overwrite)
-        assert output.directory is not None
-        Checker.unique("output file names", [str(name) for name in output.names])
-        files = [file for file, _ in dict.fromkeys((name.file, name.source) for name in output.names)]
-        Checker.unique("output file names", files)
-        Checker.overwrite((output.directory / file for file in files), overwrite)
-        output.directory.mkdir(parents=True, exist_ok=True)
-        return output
-
-    def target(self, index: int) -> tuple[Path, bool]:
-        """Return where frame ``index`` goes, and whether an existing file there may be replaced."""
-        name = self.names[index]
-        if self.directory is not None:
-            if name.hdu is not None:
-                return self.waiting(self.directory, index), True
-            return self.directory / name.file, self.overwrite  # the user's files: only when asked to
-        assert self.session is not None
-        return self.session.frame_path(self.batch, index, name.alone), True
-
-    def keep(self, index: int, image: Fits) -> Fits:
-        """Write ``image`` (made in this process) and return it as a lazily loaded ``Fits``."""
-        path, overwrite = self.target(index)
-        image.save(path, overwrite=overwrite)
-        return self.adopt(index, path)
-
-    def adopt(self, index: int, path: Path) -> Fits:
-        """Return the frame written to ``path`` (by this process or a worker) as a lazily loaded ``Fits``."""
-        if self.session is not None:
-            return self.session.finished(self.batch, index, path)
-        if self.names[index].hdu is not None:
-            return self.collect(self.names[index], partial(_storage.load, path))
-        return Fits(path=path)
-
-    def collect(self, name: _Name, read: Callable[[], Any], dtype: npt.DTypeLike | None = None) -> Fits:
-        """Take an image of a file with several, and write the file with the last one; return it as it is there."""
-        assert self.directory is not None and name.source is not None and name.hdu is not None
-        target = self.directory / name.file
-        if (ready := self.parts.add(Path(name.file), name.hdu, read)) is not None:
-            images = {hdu: get for hdu, get in ready.items() if hdu is not None}
-            _extensions.write_copy(target, name.source, images, self.overwrite, dtype)
-        return Fits(path=target, hdu=self.places[name.file][name.hdu])
-
-    def cancelled(self) -> None:
-        """Keep a cancelled batch's temporary files at exit when ``temp.auto_clean`` is off."""
-        if self.session is not None and not config.get("temp.auto_clean"):
-            self.session.keep_on_exit()
-            logger.warning("finished frames kept in %s (temp.auto_clean is off)", self.session.path)
-
-
-def _stack(tables: Sequence[QTable]) -> QTable:
-    """Return ``tables`` stacked into one (columns missing from some tables are masked).
-
-    Tables without rows do not count when others have some, and neither do
-    columns without any value (a header keyword that an image lacks): their
-    types would not fit the others'. A column of numbers in one table and of
-    text in another becomes text.
-    """
-    tables = [table for table in tables if len(table)] or list(tables)
-    if not tables:
-        return QTable()
-    if len(tables) == 1:
-        return tables[0]
-    blank = [{name for name in table.colnames if _blank(table[name])} for table in tables]
-    everywhere = set.intersection(*blank)
-    parts = [table[[name for name in table.colnames if name not in none or name in everywhere]]
-             for table, none in zip(tables, blank, strict=True)]
-    names = list(dict.fromkeys(name for table in tables for name in table.colnames))
-    for name in names:
-        with_it = [part for part in parts if name in part.colnames]
-        if len({_kind(part[name]) for part in with_it}) > 1:
-            for part in with_it:
-                part[name] = part[name].astype(str)
-    return vstack(parts, join_type="outer", metadata_conflicts="silent")[names]
-
-
-def _blank(column: Any) -> bool:
-    """Return whether a table column has rows but no value: all of them are masked or ``None``."""
-    if isinstance(column, MaskedColumn):
-        return len(column) > 0 and bool(np.all(column.mask))
-    return getattr(column, "dtype", None) == object and len(column) > 0 and all(value is None for value in column)
-
-
-def _kind(column: Any) -> str:
-    """Return what a table column holds, as far as it matters to join it with another: numbers of any type are one."""
-    kind = getattr(getattr(column, "dtype", None), "kind", "")
-    return "number" if kind in ("i", "u", "f", "c") else kind

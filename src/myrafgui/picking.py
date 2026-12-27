@@ -34,7 +34,8 @@ from myraflib.positions import nearest_star, to_sky
 
 if TYPE_CHECKING:
     from myrafgui.forms.base import BaseForm
-    from myrafgui.viewer import Frame, Viewer
+    from myrafgui.frames import Frame
+    from myrafgui.viewer import Viewer
 
 Point = tuple[float, float]
 
@@ -98,12 +99,12 @@ class Picker(QtCore.QObject):
         """Pick on ``viewer``, ending the picking under way there."""
         if self.viewer is not viewer:
             self.finish()
-            viewer.set_picker(self)
+            viewer.picking.use(self)
 
     def finish(self) -> None:
         """End the picking; what was picked stays."""
         if self.viewer is not None:
-            self.viewer.set_picker(None)
+            self.viewer.picking.use(None)
 
     def bind(self, viewer: Viewer | None) -> None:
         """Called by the viewer when the picking starts, or (``None``) ends."""

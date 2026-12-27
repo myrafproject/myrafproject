@@ -200,7 +200,7 @@ def test_a_click_beside_a_mark_still_means_it(qtbot: Any, stars: Path) -> None:
     shown, picker = _picking(qtbot, stars)
     picker.add([(30, 20)])
     for zoom in (1, 3):
-        shown._zoom(zoom)
+        shown.zoom(zoom)
         for away, meant in ((8, {0}), (13, set())):
             place = _at(shown.canvas, 30, 20) + QtCore.QPoint(away, 0)
             QTest.mouseClick(shown.canvas.get_widget(), LEFT, pos=place)
@@ -404,10 +404,10 @@ def test_frames_and_picking(qtbot: Any, stars: Path, tmp_path: Path) -> None:
     plain = tmp_path / "plain.fits"
     fits.PrimaryHDU(_sky()).writeto(plain)
     shown = _viewer(qtbot, stars, plain)
-    shown.set_playing(True)
+    shown.player.play()
     picker = MarkPicker("Test", shown)
     picker.start(shown)
-    assert not shown.timer.isActive()  # playing would move the image under the marks
+    assert not shown.player.timer.isActive()  # playing would move the image under the marks
     picker.add([(5, 5)])
     shown.step(1)
     assert picker.path == plain and picker.wcs is None and picker.points == [(5, 5)]
@@ -422,7 +422,7 @@ def test_picking_on_a_comparison(qtbot: Any, stars: Path, tmp_path: Path) -> Non
     _settle(qtbot, shown)
     _double_click(shown.second, 12, 20)
     assert _near(picker.points, [(12, 20)], 0.3)  # on either image; drawn on both
-    assert [view for view, _ in shown._overlays] == shown.canvases
+    assert [view for view, _ in shown.picking._overlays] == shown.canvases
     picker.finish()
     assert shown.ui.buttons.currentWidget() is shown.ui.comparePage
 

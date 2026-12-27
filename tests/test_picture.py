@@ -167,7 +167,7 @@ def test_compare_is_saved_with_the_names(window: MainWindow, qtbot: Any, files: 
     qtbot.waitUntil(lambda: both.canvas.get_scale() > 1, timeout=5000)
     asked = _choose(monkeypatch, tmp_path / "both.png")
     clean = both.picture().toImage()
-    both._motion(both.canvas, None, 5.0, 5.0)  # the cursor's cross on the other image is no part of it
+    both.point_at(5.0, 5.0, both.canvas)  # the cursor's cross on the other image is no part of it
     window.save_picture(both)
     assert asked[0][0] == "a_b.png" and QtGui.QImage(str(tmp_path / "both.png")) == clean.convertToFormat(
         QtGui.QImage(str(tmp_path / "both.png")).format())

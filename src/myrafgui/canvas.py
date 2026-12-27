@@ -32,7 +32,10 @@ from ginga.canvas.CanvasObject import CanvasObjectBase
 from ginga.qtw import ImageViewQt
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from myrafgui.room import SMALLEST
+
 STEPS = 65536  # from the low limit to the high one: ginga's 256 are too few for a dark image in the scale log
+SEEN = 4  # pixels of an image that stay in its area at the highest zoom
 CURVE_PIXELS = 1_000_000  # about how many pixels of an image the scale histeq is made from
 
 
@@ -275,3 +278,34 @@ def _tell_apart(values: npt.NDArray[np.float64]) -> list[str]:
         if len(set(texts)) == len(np.unique(values)):
             break
     return texts
+
+
+def ginga_image(data: npt.NDArray[Any]) -> Image:
+    """Return pixels as ginga shows them."""
+    return Image(data, quiet_logger())
+
+
+def quiet_logger() -> logging.Logger:
+    """Ginga's logger: it reports harmless layout noise (e.g. before the window has a size) as errors."""
+    quiet = logging.getLogger("myrafgui.ginga")
+    quiet.setLevel(logging.CRITICAL)
+    return quiet
+
+
+class SquareBox(QtWidgets.QWidget):
+    """Holds one widget as the largest square that fits, centred (most FITS images are square)."""
+
+    resized = QtCore.Signal()
+
+    def __init__(self, child: QtWidgets.QWidget, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.child = child
+        child.setParent(self)
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Expanding)
+        self.setMinimumSize(SMALLEST, SMALLEST)
+
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # noqa: N802 (Qt's name)
+        side = min(self.width(), self.height())
+        self.child.setGeometry((self.width() - side) // 2, (self.height() - side) // 2, side, side)
+        super().resizeEvent(event)
+        self.resized.emit()

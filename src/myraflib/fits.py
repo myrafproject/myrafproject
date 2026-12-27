@@ -5,17 +5,17 @@ Each method is a few lines that call a private helper module. A method marked wi
 place of this image, or writes it to ``save_to`` (see ``_operation``). ``hedit`` and
 ``background_map`` treat ``save_to`` in their own way: ``_hedit`` and ``_background_map``
 return their new image.
+
+What the image and its file are, and how they are read and changed, is in :class:`~myraflib._image.StoredImage`.
 """
 
 from __future__ import annotations
 
 import copy
-import itertools
 import logging
-import threading
 from importlib import resources
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager, suppress
+from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -30,11 +30,12 @@ from astropy.time import Time
 from photutils.background import Background2D
 
 from myraflib import (
-    _arith, _astrometry, _calibration, _detection, _extensions, _geometry, _header, _imcombine, _photometry, _plotting,
-    _storage, _timing,
+    _arith, _astrometry, _calibration, _detection, _extensions, _geometry, _header, _photometry, _plotting, _storage,
+    _timing,
 )
 from myraflib._ccd import ccd_like
-from myraflib._operation import makes_image
+from myraflib._image import StoredImage
+from myraflib._operation import Operators, makes_image
 from myraflib.choices import IRAF_TIMING_KEYS, TIMING_KEYS
 from myraflib.errors import FileFormatError, HeaderKeyError, MYRafError, SolveError
 from myraflib.tables import position_columns
@@ -42,17 +43,8 @@ from myraflib.utils import Checker, Fixer
 
 logger = logging.getLogger(__name__)
 
-_memory_counter = itertools.count(1)
-_memory_lock = threading.Lock()
 
-
-def _next_memory_label() -> str:
-    """Return the next ``memory_N`` label (shared across the Python session)."""
-    with _memory_lock:
-        return f"memory_{next(_memory_counter)}"
-
-
-class Fits:
+class Fits(StoredImage, Operators):
     """One astronomical image: its pixels, header and WCS, with a mask and uncertainties if it has them.
 
     Make one with :meth:`from_path`, :meth:`from_data_header`, :meth:`from_image` or
@@ -60,25 +52,6 @@ class Fits:
     first needed; one made from an array, a picture or a calculation is only in memory
     until it is saved.
     """
-
-    def __init__(self, path: Path | None = None, ccd: CCDData | None = None, hdu: int | str | None = None) -> None:
-        if path is None and ccd is None:
-            raise ValueError("a Fits needs a path or data")
-        self._path = Path(path).resolve() if path is not None else None
-        self._ccd = ccd
-        self._hdu = hdu
-        self._label = (_next_memory_label() if self._path is None
-                       else str(self._path) if hdu is None else f"{self._path}[{hdu}]")
-        self._dead_reported = False  # only of a master flat that a batch uses (see _flat_for_batch)
-
-    def __getstate__(self) -> dict[str, Any]:
-        """Pickle (to send to a worker) as the path when there is a file, else with the pixels."""
-        return {"path": self._path, "hdu": self._hdu, "label": self._label,
-                "ccd": self._ccd if self._path is None else None, "dead_reported": self._dead_reported}
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        self._path, self._hdu, self._label, self._ccd = state["path"], state["hdu"], state["label"], state["ccd"]
-        self._dead_reported = state["dead_reported"]
 
     # ----- constructors -------------------------------------------------
 
@@ -202,59 +175,6 @@ class Fits:
 
     # ----- reading ------------------------------------------------------
 
-    def _loaded(self) -> CCDData:
-        """Return the image, reading it from disk the first time."""
-        if self._ccd is None:
-            assert self._path is not None
-            self._ccd = _storage.load(self._path, self._hdu)
-        return self._ccd
-
-    def _lines(self, lines: slice) -> CCDData:
-        """Return some lines of the image, without its uncertainty; of an image not in memory only these are read."""
-        if self._ccd is None and self._path is not None:
-            return _storage.load(self._path, self._hdu, lines)
-        return _storage.lines_of(self._loaded(), lines)
-
-    def _sample(self) -> npt.NDArray[np.float32]:
-        """Return the pixels that IRAF measures the level of the image from."""
-        ccd = self._loaded()
-        return _imcombine.sample(ccd.data, ccd.mask)
-
-    def _is_loaded(self) -> bool:
-        """Return True if the pixels are in memory (always, for an image with no file)."""
-        return self._ccd is not None or self._path is None
-
-    def _unload(self) -> None:
-        """Drop the pixels of an image that has a file; they are read again when next needed."""
-        if self._path is not None:
-            self._ccd = None
-
-    def _pixel_count(self) -> int:
-        """Return the number of pixels, from the header if the pixels are not loaded."""
-        if self._ccd is not None:
-            return int(self._ccd.data.size)
-        assert self._path is not None
-        return _storage.stored_size(self._path, self._hdu)[0]
-
-    def _shape(self) -> tuple[int, ...]:
-        """Return the image's shape (rows, columns), from the header if the pixels are not loaded."""
-        if self._ccd is not None:
-            return tuple(int(size) for size in self._ccd.data.shape)
-        assert self._path is not None
-        return _storage.stored_shape(self._path, self._hdu)[0]
-
-    def _outline(self) -> _calibration.Outline:
-        """Return the header, shape and unit, without reading the pixels of a file."""
-        header = self.pure_header()
-        return header, self._shape(), self._ccd.unit if self._ccd is not None else _storage.unit_from_header(header)
-
-    def _bytes_per_pixel(self) -> int:
-        """Return the bytes per pixel as stored, from the header if the pixels are not loaded."""
-        if self._ccd is not None:
-            return int(self._ccd.data.itemsize)
-        assert self._path is not None
-        return _storage.stored_size(self._path, self._hdu)[1]
-
     def _pixels(self, xs: Any, ys: Any = None) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
         """Return 0-based pixel positions on this image from pixels or sky positions.
 
@@ -298,9 +218,7 @@ class Fits:
         When the pixels are not in memory yet, only the file's header is read, which is quick
         for large files too. To change keywords, use :meth:`hedit`.
         """
-        if self._ccd is None and self._path is not None:
-            return _storage.read_header(self._path, self._hdu)
-        return _storage.full_header(self._loaded())
+        return self._full_header()
 
     def header(self) -> QTable:
         """Return the header as a table of ``image``, ``key``, ``value`` and ``comment``, one row per card.
@@ -438,8 +356,7 @@ class Fits:
             _header.add_entry(edited, _header.make_entry("hedit", params))
             return edited
 
-        _storage.update_header(self._path, self._hdu, change)
-        self._unload()  # read again, with the new header and WCS, when next needed
+        self._change_header(change)
         return self
 
     def _hedit(self, keys: str | Sequence[str], values: Any, comments: str | Sequence[str] | None, delete: bool,
@@ -461,16 +378,6 @@ class Fits:
         return self._derived(result, "hedit", {"keys": keys, "values": values, "comments": comments,
                                                "delete": delete, "value_is_key": value_is_key})
 
-    @contextmanager
-    def _named(self, *kinds: type[Exception]) -> Iterator[None]:
-        """Put this image's label in front of an error of these ``kinds``, so that a batch says which image it was."""
-        try:
-            yield
-        except kinds as exc:  # its text is args[0]: str() puts that of a KeyError in quotes
-            text = f"{self._label}: {exc.args[0]}"
-            raise (type(exc)(text, advice=exc.advice) if isinstance(exc, MYRafError) else type(exc)(text)) from (
-                exc.__cause__)
-
     def _made(self, operation: str, *args: Any, **kwargs: Any) -> Fits:
         """Return what the method ``operation`` makes of this image as a new image in memory; this one is unchanged."""
         made = getattr(getattr(Fits, operation), "__wrapped__", None) or getattr(Fits, f"_{operation}")
@@ -478,53 +385,11 @@ class Fits:
         return result
 
     def _settle(self, result: Fits, save_to: str | Path | None) -> Fits:
-        """Finish an operation whose new image is ``result``: in place without ``save_to``, else a copy.
-
-        - ``save_to`` (a folder): ``result`` is written there under this image's
-          file name (``memory_N.fits`` if it has none; an existing file is
-          refused) and returned read from there; this image is unchanged. An image
-          in an extension stays in one, after the primary header of its file.
-        - An image only in memory takes ``result``'s data and header.
-        - An image from a file is changed there: only the header when the pixels,
-          mask and uncertainty are unchanged, else the image too (see
-          ``_extensions.rewrite``). It is read again when next needed.
-        """
+        """Finish an operation that made ``result``: put it in place of this image, or write it to ``save_to``."""
         if save_to is not None:
-            if self._path is None:
-                return result.save(Path(save_to) / f"{self._label}.fits")
-            target, place = Path(save_to) / self._path.name, self._place()
-            if place is None:
-                return result.save(target)
-            _extensions.write_copy(target, self._path, {place: result._loaded})
-            return Fits(path=target)
-        new = result._loaded()
-        if self._path is None:
-            self._ccd = new
-            return self
-        if _storage.same_pixels(self._loaded(), new):
-            header = _storage.full_header(new)
-            _storage.update_header(self._path, self._hdu, lambda _: header)
-        else:
-            _extensions.rewrite(self._path, {self._number(): lambda: new})
-        self._ccd = None
+            return Fits(path=self._write_copy(result._loaded(), Path(save_to)))
+        self._replace(result._loaded())
         return self
-
-    def _number(self) -> int | None:
-        """Return the number of the image's HDU; ``None`` for the first one of its file."""
-        assert self._path is not None
-        return _extensions.number(self._path, self._hdu) if isinstance(self._hdu, str) else self._hdu
-
-    def _place(self) -> int | None:
-        """Return the number of the image's HDU when a copy has to be written as its file is, with a primary header.
-
-        ``None``: the file is this image, and so is a copy.
-        """
-        assert self._path is not None
-        with suppress(FileFormatError, OSError):
-            found = _extensions.contents(self._path)
-            if not found.plain and found.images:
-                return found.images[0].hdu if self._hdu is None else self._number()
-        return None
 
     def _derived(self, ccd: CCDData, method: str, params: dict[str, Any]) -> Fits:
         """Return a new unsaved ``Fits`` for ``ccd`` with a history entry for ``method``."""
@@ -558,36 +423,6 @@ class Fits:
         if isinstance(other, FitsArray):
             return NotImplemented
         return self._made("imarith", other, operator, reverse)
-
-    # numpy leaves ``array * image`` to this class, instead of making an array of images.
-    __array_ufunc__ = None
-
-    def __add__(self, other: Any) -> Fits:
-        return self._operator(other, "+")
-
-    def __radd__(self, other: Any) -> Fits:
-        return self._operator(other, "+", reverse=True)
-
-    def __sub__(self, other: Any) -> Fits:
-        return self._operator(other, "-")
-
-    def __rsub__(self, other: Any) -> Fits:
-        return self._operator(other, "-", reverse=True)
-
-    def __mul__(self, other: Any) -> Fits:
-        return self._operator(other, "*")
-
-    def __rmul__(self, other: Any) -> Fits:
-        return self._operator(other, "*", reverse=True)
-
-    def __truediv__(self, other: Any) -> Fits:
-        return self._operator(other, "/")
-
-    def __rtruediv__(self, other: Any) -> Fits:
-        return self._operator(other, "/", reverse=True)
-
-    def __pow__(self, other: Any) -> Fits:
-        return self._operator(other, "**")
 
     # ----- geometry -----------------------------------------------------
 
