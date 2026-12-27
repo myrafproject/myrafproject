@@ -1,5 +1,6 @@
 """Phase 7a: the bare window (MDI area, file tree, Import files), themes, logging, jobs and the Ui_* check."""
 
+import gc
 import logging
 import re
 import shutil
@@ -619,13 +620,16 @@ def test_without_a_log_file_the_log_goes_to_the_terminal(cannot_store: None,
 
 
 def test_main_starts_the_window(monkeypatch: pytest.MonkeyPatch, qtbot: Any) -> None:
-    shown = []
+    shown: list[MainWindow] = []
+    frozen: list[int] = []
     monkeypatch.setattr(app, "missing_modules", lambda: [])
     monkeypatch.setattr(app, "setup_logging", lambda: None)
     monkeypatch.setattr(MainWindow, "show", lambda self: shown.append(self))
     monkeypatch.setattr(QtWidgets.QApplication, "exec", staticmethod(lambda: 0))
+    monkeypatch.setattr(gc, "freeze", lambda: frozen.append(len(shown)))
     assert app.main() == 0
     assert shown
+    assert frozen == [1]  # once the window is there
     qtbot.addWidget(shown[0])
 
 

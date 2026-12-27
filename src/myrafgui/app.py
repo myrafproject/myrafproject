@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import importlib.util
 import logging
 import logging.handlers
@@ -74,11 +75,12 @@ def create_window() -> MainWindow:
     """
     from PySide6 import QtWidgets
 
-    from myrafgui import settings
+    from myrafgui import garbage, settings
     from myrafgui.main_window import MainWindow, icon
     from myraflib import temp
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv[:1])
+    garbage.keep_on_main_thread(app)
     if isinstance(app, QtWidgets.QApplication):
         app.setApplicationName("MYRaf")
         app.setWindowIcon(icon())
@@ -99,5 +101,6 @@ def main() -> int:
     setup_logging()
     window = create_window()
     window.show()
+    gc.freeze()  # what is loaded now stays to the end, so collections need not look through it
     logger.info("MYRaf GUI started")
     return QtWidgets.QApplication.exec()

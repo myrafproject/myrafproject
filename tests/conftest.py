@@ -1,5 +1,6 @@
 """Shared fixtures."""
 
+import gc
 import sys
 import tempfile
 import threading
@@ -62,6 +63,21 @@ def system_temp(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.Mo
 def no_screen() -> None:
     """Draw with Agg, which has no windows; where there is a screen, matplotlib would choose one that has."""
     matplotlib.use("agg")
+
+
+@pytest.fixture(autouse=True)
+def garbage_on_the_main_thread(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Collect garbage as the window does, also in tests that open only a part of it: else one may hang (issue #166).
+
+    The automatic collection stays off for the tests that follow, as threads of the window may still be there.
+    """
+    if "qapp" in request.fixturenames:
+        from myrafgui import garbage
+
+        garbage.keep_on_main_thread(request.getfixturevalue("qapp"))
+    yield
+    if not gc.isenabled():
+        sys.modules["myrafgui.garbage"].collect()
 
 
 @pytest.fixture(autouse=True)
